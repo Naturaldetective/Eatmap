@@ -15,8 +15,8 @@
  * 属预期（完整链路用 `vercel dev` 或部署后在浏览器里验）。
  */
 import { del, get, put } from '@vercel/blob';
-import { handleSyncRequest } from '../server/syncCore';
-import type { SyncStore } from '../server/syncCore';
+import { handleSyncRequest } from '../server/syncCore.js';
+import type { SyncStore } from '../server/syncCore.js';
 
 /** Blob → SyncStore：读必须绕过 CDN 缓存（读己之写），写必须原地覆盖 */
 function blobStore(): SyncStore {

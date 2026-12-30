@@ -14,7 +14,7 @@ import {
   normalizeImageType,
   parseImageKey,
   publicImageUrl,
-} from '../server/mediaCore';
+} from '../server/mediaCore.js';
 
 function json(status: number, payload: unknown): Response {
   return new Response(JSON.stringify(payload), {
