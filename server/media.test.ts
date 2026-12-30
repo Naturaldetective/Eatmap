@@ -23,7 +23,7 @@ vi.mock('@vercel/blob', () => ({
   }),
 }));
 
-import mediaFn from '../api/media';
+import { GET, POST } from '../api/media';
 import { MAX_IMAGE_BYTES } from './mediaCore';
 
 function uploadForm(bytes: Uint8Array, name = 'test.jpg', type = 'image/jpeg'): FormData {
@@ -40,7 +40,7 @@ describe('Vercel Function：api/media.ts', () => {
 
   it('POST 上传 JPG 写入私有 Blob，GET 代理能读回同样字节', async () => {
     const bytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
-    const up = await mediaFn.fetch(
+    const up = await POST(
       new Request('https://eatmap.vercel.app/api/media', { method: 'POST', body: uploadForm(bytes) }),
     );
     expect(up.status).toBe(200);
@@ -49,14 +49,14 @@ describe('Vercel Function：api/media.ts', () => {
     expect(data.url).toMatch(/^\/api\/media\?key=images%2F/);
     expect(mocks.puts[0]).toMatchObject({ access: 'private', contentType: 'image/jpeg' });
 
-    const down = await mediaFn.fetch(new Request(`https://eatmap.vercel.app${data.url}`));
+    const down = await GET(new Request(`https://eatmap.vercel.app${data.url}`));
     expect(down.status).toBe(200);
     expect(down.headers.get('content-type')).toBe('image/jpeg');
     expect(new Uint8Array(await down.arrayBuffer())).toEqual(bytes);
   });
 
   it('非图片类型 → 415，空文件/缺 file → 400', async () => {
-    const wrong = await mediaFn.fetch(
+    const wrong = await POST(
       new Request('https://eatmap.vercel.app/api/media', {
         method: 'POST',
         body: uploadForm(new Uint8Array([1, 2, 3]), 'a.txt', 'text/plain'),
@@ -65,12 +65,12 @@ describe('Vercel Function：api/media.ts', () => {
     expect(wrong.status).toBe(415);
 
     const emptyForm = new FormData();
-    const missing = await mediaFn.fetch(
+    const missing = await POST(
       new Request('https://eatmap.vercel.app/api/media', { method: 'POST', body: emptyForm }),
     );
     expect(missing.status).toBe(400);
 
-    const empty = await mediaFn.fetch(
+    const empty = await POST(
       new Request('https://eatmap.vercel.app/api/media', {
         method: 'POST',
         body: uploadForm(new Uint8Array(), 'a.jpg'),
@@ -80,7 +80,7 @@ describe('Vercel Function：api/media.ts', () => {
   });
 
   it('超过 2MB → 413，不写 Blob', async () => {
-    const res = await mediaFn.fetch(
+    const res = await POST(
       new Request('https://eatmap.vercel.app/api/media', {
         method: 'POST',
         body: uploadForm(new Uint8Array(MAX_IMAGE_BYTES + 1)),
@@ -91,14 +91,14 @@ describe('Vercel Function：api/media.ts', () => {
   });
 
   it('GET 非法/不存在的 key 分别回 400/404，其他方法回 405', async () => {
-    expect((await mediaFn.fetch(new Request('https://eatmap.vercel.app/api/media?key=../secret'))).status).toBe(400);
+    expect((await GET(new Request('https://eatmap.vercel.app/api/media?key=../secret'))).status).toBe(400);
     expect(
       (
-        await mediaFn.fetch(
+        await GET(
           new Request('https://eatmap.vercel.app/api/media?key=images%2F00000000-0000-0000-0000-000000000000.jpg'),
         )
       ).status,
     ).toBe(404);
-    expect((await mediaFn.fetch(new Request('https://eatmap.vercel.app/api/media', { method: 'DELETE' }))).status).toBe(405);
+    expect((await GET(new Request('https://eatmap.vercel.app/api/media', { method: 'DELETE' }))).status).toBe(405);
   });
 });

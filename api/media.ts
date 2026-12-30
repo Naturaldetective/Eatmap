@@ -26,54 +26,55 @@ function json(status: number, payload: unknown): Response {
   });
 }
 
-export default {
-  async fetch(request: Request): Promise<Response> {
-    const method = request.method.toUpperCase();
+async function handle(request: Request): Promise<Response> {
+  const method = request.method.toUpperCase();
 
-    if (method === 'GET') {
-      const key = parseImageKey(new URL(request.url).searchParams.get('key') ?? '');
-      if (!key) return json(400, { ok: false, error: '图片地址非法' });
-      try {
-        const result = await get(key, { access: 'private' });
-        if (!result || result.statusCode !== 200) return json(404, { ok: false, error: '图片不存在' });
-        return new Response(result.stream, {
-          status: 200,
-          headers: {
-            'Content-Type': result.blob.contentType || contentTypeOfImageKey(key),
-            'Cache-Control': 'public, max-age=31536000, immutable',
-            'X-Content-Type-Options': 'nosniff',
-          },
-        });
-      } catch (e) {
-        return json(500, { ok: false, error: e instanceof Error ? e.message : String(e) });
-      }
+  if (method === 'GET') {
+    const key = parseImageKey(new URL(request.url).searchParams.get('key') ?? '');
+    if (!key) return json(400, { ok: false, error: '图片地址非法' });
+    try {
+      const result = await get(key, { access: 'private' });
+      if (!result || result.statusCode !== 200) return json(404, { ok: false, error: '图片不存在' });
+      return new Response(result.stream, {
+        status: 200,
+        headers: {
+          'Content-Type': result.blob.contentType || contentTypeOfImageKey(key),
+          'Cache-Control': 'public, max-age=31536000, immutable',
+          'X-Content-Type-Options': 'nosniff',
+        },
+      });
+    } catch (e) {
+      return json(500, { ok: false, error: e instanceof Error ? e.message : String(e) });
     }
+  }
 
-    if (method === 'POST') {
-      try {
-        const form = await request.formData();
-        const entry = form.get('file');
-        if (!entry || typeof entry === 'string') return json(400, { ok: false, error: '缺少图片文件 file' });
-        const file = entry as File;
-        const type = normalizeImageType(file.type || '');
-        if (!extOfImageType(type)) return json(415, { ok: false, error: '只支持 JPG / PNG / WebP / GIF 图片' });
-        if (file.size <= 0) return json(400, { ok: false, error: '图片文件为空' });
-        if (file.size > MAX_IMAGE_BYTES) {
-          return json(413, { ok: false, error: `图片不能超过 ${Math.round(MAX_IMAGE_BYTES / 1024 / 1024)}MB` });
-        }
-        const key = imageKeyOf(randomUUID(), type);
-        await put(key, file, {
-          access: 'private',
-          contentType: type,
-          addRandomSuffix: false,
-          allowOverwrite: false,
-        });
-        return json(200, { ok: true, url: publicImageUrl(key), key, size: file.size, contentType: type });
-      } catch (e) {
-        return json(500, { ok: false, error: e instanceof Error ? e.message : String(e) });
+  if (method === 'POST') {
+    try {
+      const form = await request.formData();
+      const entry = form.get('file');
+      if (!entry || typeof entry === 'string') return json(400, { ok: false, error: '缺少图片文件 file' });
+      const file = entry as File;
+      const type = normalizeImageType(file.type || '');
+      if (!extOfImageType(type)) return json(415, { ok: false, error: '只支持 JPG / PNG / WebP / GIF 图片' });
+      if (file.size <= 0) return json(400, { ok: false, error: '图片文件为空' });
+      if (file.size > MAX_IMAGE_BYTES) {
+        return json(413, { ok: false, error: `图片不能超过 ${Math.round(MAX_IMAGE_BYTES / 1024 / 1024)}MB` });
       }
+      const key = imageKeyOf(randomUUID(), type);
+      await put(key, file, {
+        access: 'private',
+        contentType: type,
+        addRandomSuffix: false,
+        allowOverwrite: false,
+      });
+      return json(200, { ok: true, url: publicImageUrl(key), key, size: file.size, contentType: type });
+    } catch (e) {
+      return json(500, { ok: false, error: e instanceof Error ? e.message : String(e) });
     }
+  }
 
-    return json(405, { ok: false, error: `不支持的方法 ${method}` });
-  },
-};
+  return json(405, { ok: false, error: `不支持的方法 ${method}` });
+}
+
+export const GET = handle;
+export const POST = handle;

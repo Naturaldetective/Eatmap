@@ -40,21 +40,24 @@ function blobStore(): SyncStore {
   };
 }
 
-export default {
-  async fetch(request: Request): Promise<Response> {
-    const body = request.method === 'PUT' ? await request.text() : undefined;
-    const out = await handleSyncRequest(
-      {
-        method: request.method,
-        url: request.url,
-        body,
-        origin: request.headers.get('origin') ?? undefined,
-      },
-      blobStore(),
-      {
-        allowedOrigins: process.env.SYNC_ALLOWED_ORIGINS ?? process.env.RELAY_ALLOWED_ORIGINS ?? '',
-      },
-    );
-    return new Response(out.body || null, { status: out.status, headers: out.headers });
-  },
-};
+async function handle(request: Request): Promise<Response> {
+  const body = request.method === 'PUT' ? await request.text() : undefined;
+  const out = await handleSyncRequest(
+    {
+      method: request.method,
+      url: request.url,
+      body,
+      origin: request.headers.get('origin') ?? undefined,
+    },
+    blobStore(),
+    {
+      allowedOrigins: process.env.SYNC_ALLOWED_ORIGINS ?? process.env.RELAY_ALLOWED_ORIGINS ?? '',
+    },
+  );
+  return new Response(out.body || null, { status: out.status, headers: out.headers });
+}
+
+export const GET = handle;
+export const PUT = handle;
+export const DELETE = handle;
+export const OPTIONS = handle;
