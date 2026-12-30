@@ -3,6 +3,9 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
@@ -10,7 +13,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@edgeone/pages-blob": "^0.0.18",
+    "@vercel/blob": "^3.0.1",
     "idb": "^8.0.2",
     "leaflet": "^1.9.4",
     "react": "^19.1.0",

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { RELAY_FETCH_PATH, relayEndpoint, relayProbeVerdict } from './relay';
 
 describe('中转地址拼接（§4.5）', () => {
-  it('路径写死同源 /api/fetch（必须与 node-functions/api/fetch.ts 的路由同名）', () => {
+  it('路径写死同源 /api/fetch（必须与 api/fetch.ts 的路由同名）', () => {
     expect(RELAY_FETCH_PATH).toBe('/api/fetch');
     expect(relayEndpoint('https://www.xiaohongshu.com/explore/abc')).toBe(
       `${RELAY_FETCH_PATH}?url=${encodeURIComponent('https://www.xiaohongshu.com/explore/abc')}&format=meta`,
@@ -29,8 +29,8 @@ describe('探活判定（不能被 SPA 回退骗成绿灯）', () => {
     expect(v.detail).toContain('没有部署中转');
   });
 
-  it('EdgeOne 预览域的鉴权页：401 + HTML 算死', () => {
-    const v = relayProbeVerdict(401, '<!doctype html><html>Tencent Edgeone 401 : UNAUTHORIZED</html>');
+  it('部署保护的鉴权页：401 + HTML 算死', () => {
+    const v = relayProbeVerdict(401, '<!doctype html><html><head><title>Authentication Required</title></head></html>');
     expect(v.ok).toBe(false);
   });
 

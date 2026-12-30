@@ -1,6 +1,6 @@
 /**
  * 抓取中转的核心逻辑（§4.5）。零依赖、无 DOM、纯字符串/JSON 处理：
- * 唯一运行位置是云上的 node-functions/api/fetch.ts，传输层在本目录的 relayNode.ts（两者都必须用 node:https，见下）。
+ * 唯一运行位置是云上的 api/fetch.ts（Vercel Function），传输层在本目录的 relayNode.ts（两者都必须用 node:https，见下）。
  *
  * 两道关卡都必须解掉，缺一不可（2026-10 逐条实测）：
  * 1. CORS：浏览器里的 JS 读不到跨域响应体。Node 发请求没有浏览器参与、不受 CORS 约束，

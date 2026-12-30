@@ -171,11 +171,11 @@ describe('中转的 HTTP 信封', () => {
   });
 
   it('预检头：允许头回显客户端报上来的列表，方法由调用方定（中转只读，同步要写）', () => {
-    const pre = relayCorsHeaders('https://eatmap-dpojxxeywur9.edgeone.cool', {}, 'x-eatmap-probe');
+    const pre = relayCorsHeaders('https://eatmap.vercel.app', {}, 'x-eatmap-probe');
     expect(pre['Access-Control-Allow-Headers']).toBe('x-eatmap-probe');
     expect(pre['Access-Control-Allow-Methods']).toBe('GET, OPTIONS');
     expect(
-      relayCorsHeaders('https://eatmap-dpojxxeywur9.edgeone.cool', {}, 'content-type', 'GET, PUT, DELETE, OPTIONS')[
+      relayCorsHeaders('https://eatmap.vercel.app', {}, 'content-type', 'GET, PUT, DELETE, OPTIONS')[
         'Access-Control-Allow-Methods'
       ],
     ).toBe('GET, PUT, DELETE, OPTIONS');

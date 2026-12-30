@@ -2,13 +2,13 @@
  * 云端同步的服务端逻辑（§3.4 的云上形态 / §4.6）。
  *
  * 与中转（relayCore）同一套架构约定：**纯逻辑、不感知运行时**，
- * 存储通过 SyncStore 注入 —— 云上是 EdgeOne Blob（node-functions/api/data.ts），
+ * 存储通过 SyncStore 注入 —— 云上是 Vercel Blob 私有（api/data.ts），
  * 单测注入内存实现，两边跑的是同一份判定代码。
  *
- * 为什么不用平台锁：@edgeone/pages-blob 的 set(key, v, { onlyIfNew }) 在类型定义里
- * 明确标了 @deprecated（底层不强制，已存在的 key 照样覆盖），所以并发只能自己管：
+ * 为什么不用平台锁：Vercel Blob 的 ifMatch 条件写只能保证单次写入原子性，但冲突时还要把
+ * 服务端当前快照带回去给客户端合并（合并规则只在客户端一份），所以走版本号乐观并发：
  * 服务端存一份带 rev 的全量快照，客户端推时带上自己拉到的 baseRev，
- * 不一致就 409 回服务端当前快照，由客户端合并后重试（乐观并发，无锁）。
+ * 不一致就 409 回服务端当前快照，由客户端合并后重试（无锁）。
  *
  * 空间隔离：/api/data 是公开接口，任何人都能调。数据按 spaces/<spaceId>/state.json
  * 分目录，spaceId = sha256(口令) 的前 16 位十六进制 —— 口令本身不上网，
@@ -28,8 +28,8 @@ export const SYNC_STATE_VERSION = 1;
 export const SYNC_BLOB_STORE = 'eatmap';
 /** 空间 id 长度：16 位十六进制 = 64 bit，够用且 URL 里看得清 */
 const SPACE_ID_LEN = 16;
-/** 单份快照的硬上限（防被灌爆 Blob）；正常自用几千条也才几 MB */
-const DEFAULT_MAX_BODY_BYTES = 8 * 1024 * 1024;
+/** 单份快照的硬上限：Vercel Functions 请求/响应体上限 4.5MB，应用层按 UTF-8 字节取 4MiB 先行拦下 */
+const DEFAULT_MAX_BODY_BYTES = 4 * 1024 * 1024;
 const MAX_VIDEOS = 50_000;
 /** 同步接口放开的跨源方法（中转只有 GET，两者不要共用一份方法表） */
 const SYNC_METHODS = 'GET, PUT, DELETE, OPTIONS';
@@ -155,7 +155,7 @@ function envelope(
     headers: {
       ...relayCorsHeaders(origin, env, undefined, SYNC_METHODS),
       'Content-Type': 'application/json; charset=utf-8',
-      // 快照是可变状态，任何中间层都不许缓存（Blob 自己的 eventual 一致性已经够烦人了）
+      // 快照是可变状态，任何中间层都不许缓存（Blob 读侧还有一层 CDN 缓存，已经够烦人了）
       'Cache-Control': 'no-store',
     },
     body: JSON.stringify(payload),
@@ -207,7 +207,7 @@ export async function handleSyncRequest(
     if (method === 'PUT') {
       const body = input.body ?? '';
       const limit = env.maxBytes ?? DEFAULT_MAX_BODY_BYTES;
-      if (body.length > limit) {
+      if (Buffer.byteLength(body, 'utf8') > limit) {
         return json(413, { ok: false, error: `快照超过体积上限 ${Math.round(limit / 1024 / 1024)}MB` });
       }
       if (!Number.isFinite(baseRev) || baseRev < 0) {

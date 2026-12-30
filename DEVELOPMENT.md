@@ -2,7 +2,7 @@
 
 > 一个纯前端的「美食/游玩地图」应用：导入小红书或微信公众号视频链接 → 自动识别城市并分类（吃 / 玩）→ 在地图上按城市展示符号，点击跳转原视频 → 根据各城市导入的视频数量排序，推荐游玩城市。
 >
-> 部署：**EdgeOne Pages（纯静态站 + node-functions）**，当前只在这个平台跑通；数据：主存储在各浏览器 IndexedDB，可选开云端同步（§4.6）。
+> 部署：**Vercel（纯静态站 + 根目录 `api/` Vercel Functions + Vercel Blob 私有存储）**；数据：主存储在各浏览器 IndexedDB，可选开云端同步（§4.6）。
 
 ---
 
@@ -52,7 +52,7 @@
 ### 1.3 明确的设计约束（先说清楚，避免后期返工）
 
 1. **默认数据只在浏览器本地**：IndexedDB 绑定「域名 + 浏览器 + 浏览器用户配置」，换设备/换浏览器/清缓存即丢失。因此 F6 的导出/导入 JSON 是**必须**做的备份通道，不是可选功能；跨设备则靠可选的云端同步（§4.6，不设口令就仍然纯本地）。
-2. **本体是纯静态站，服务端只有两个同源函数**：浏览器里 fetch 拿不到小红书正文（§4.3），所以抓取那一跳必须在浏览器外面跑 —— 它就是站点自己的函数 `/api/fetch`（§4.5）；同步走 `/api/data`（§4.6）。两者都只存在于 EdgeOne Pages，本机 dev 没有这两个路径。
+2. **本体是纯静态站，服务端只有两个同源函数**：浏览器里 fetch 拿不到小红书正文（§4.3），所以抓取那一跳必须在浏览器外面跑 —— 它就是站点自己的函数 `/api/fetch`（§4.5）；同步走 `/api/data`（§4.6）。两者都是 Vercel Functions（根目录 `api/`），本机 `npm run dev` 没有这两个路径。
 3. **不存储视频本身**：只存链接 URL + 元信息，点击跳转到原平台，无版权与存储压力。
 
 ---
@@ -67,8 +67,8 @@
 | UI 组件 | Tailwind CSS + 少量自绘组件（或 shadcn/ui） | 保持轻量 |
 | 城市数据 | 内置 `cities.json`（743 条地级市+县级市，含别名），由 DataV.GeoAtlas 权威区划数据生成（见 §5.1）| 无后端也能离线完成「城市名→坐标」转换 |
 | 视频分类 | 规则 + 词频打分（纯前端，见 §5） | 不上大模型：无后端、零成本、可解释、可人工纠正 |
-| 跨域抓取 | 站点自己的同源函数 `/api/fetch`（`node-functions/api/fetch.ts`，唯一运行位置，§4.5）+ r.jina.ai 与公共 CORS 代理（降级），全不可用时走分享文案/页签取词/手动录入（§4.3） | 浏览器发不出小红书愿意回正文的那个请求（请求指纹，§4.3），必须有一跳在浏览器外面 |
-| 部署 | EdgeOne Pages（静态站 + `node-functions/`，§4.5 / §4.6） | 当前唯一跑通的平台；平台还提供 Blob 存储当同步后端 |
+| 跨域抓取 | 站点自己的同源函数 `/api/fetch`（`api/fetch.ts`，唯一运行位置，§4.5）+ r.jina.ai 与公共 CORS 代理（降级），全不可用时走分享文案/页签取词/手动录入（§4.3） | 浏览器发不出小红书愿意回正文的那个请求（请求指纹，§4.3），必须有一跳在浏览器外面 |
+| 部署 | Vercel（静态站 + 根目录 `api/` Vercel Functions，§4.5 / §4.6） | 平台 Node.js 运行时能跑 `node:https`；平台 Blob 私有存储当同步后端 |
 
 > ⚠️ 不用 AMap/百度地图 JS SDK 的原因：需要开发者 key、配额管理，且 Leaflet + 高德瓦片已满足「打点 + 点击」的全部需求。若后续要行政区边界、POI 搜索再引入高德 Web 服务 API。
 
@@ -165,7 +165,7 @@ interface SyncMetaRecord {                                          // 只一行
 ### 4.3 跨域对策（按顺序降级）
 
 1. **直连尝试** `fetch(url)` —— 少数环境可用，作为第一试。
-2. **中转函数（当前主力通道，§4.5）**：站点自己的同源函数 `/api/fetch`（云上 node-functions），
+2. **中转函数（当前主力通道，§4.5）**：站点自己的同源函数 `/api/fetch`（云上 `api/` 函数），
    地址已在代码里写死为同源相对路径，无需任何配置。它不回 HTML 而是回**结构化 JSON**（`FetchHtmlResult.meta`）：正文未截断、
    话题已归一（`#丹东美食[话题]#` → `#丹东美食#`，识别因此走 `tag` 来源而不是 `desc`）、封面是真图。
 3. **`https://r.jina.ai/{url}` + `x-return-format: html`**：第三方无头渲染中转，
@@ -203,13 +203,13 @@ interface SyncMetaRecord {                                          // 只一行
 
 按 `url` 唯一索引检测；重复时提示「已存在，跳过 / 覆盖」。短链先解析成长链再比对。
 
-### 4.5 中转函数（`server/` 纯逻辑 + `node-functions/api/fetch.ts`）
+### 4.5 中转函数（`server/` 纯逻辑 + `api/fetch.ts`）
 
 「像不像真实导航」是服务端判的，而浏览器发出的请求一定带着改不了的禁止头（§4.3 第二次更正），
 所以这一跳必须挪到浏览器外面 —— 它就是站点自己的一个函数，与页面同源：
 
 ```
-浏览器 ──同源 /api/fetch?url=<带 token 原链>──▶ EdgeOne node-functions ──node:https──▶ 小红书
+浏览器 ──同源 /api/fetch?url=<带 token 原链>──▶ Vercel Function (api/fetch.ts) ──node:https──▶ 小红书
                                             ◀── JSON {ok,platform,status,finalUrl,meta}
 ```
 
@@ -217,16 +217,16 @@ interface SyncMetaRecord {                                          // 只一行
 
 | 文件 | 职责 | 为什么这么切 |
 |---|---|---|
-| `server/relayCore.ts` | 纯逻辑：域名白名单、注入三头、`__INITIAL_STATE__` 解析、退化到 og / `msg_title`、HTTP 请求与响应组装 | 不 import 任何 node 模块，所以能在 vitest 里用 stub 传输层单测（`server/relayCore.test.ts`，14 条） |
+| `server/relayCore.ts` | 纯逻辑：域名白名单、注入三头、`__INITIAL_STATE__` 解析、退化到 og / `msg_title`、HTTP 请求与响应组装 | 不 import 任何 node 模块，所以能在 vitest 里用 stub 传输层单测（`server/relayCore.test.ts`，17 条） |
 | `server/relayNode.ts` | 传输层：`node:https` 原生请求 + 手动跟随重定向 | 换成 `global fetch` 就取不到正文，文件头已钉死这条注释 |
-| `node-functions/api/fetch.ts` | 平台适配：EdgeOne 的 `Request`/`Response` ↔ 上面两个，路由 `/api/fetch` | 必须是 **node-functions** 而不是 edge-functions（下表）；函数路由优先于静态资源，所以不会被回退成 `index.html` |
+| `api/fetch.ts` | 平台适配：Vercel Functions 的 Web 标准 `Request`/`Response` ↔ 上面两个，路由 `/api/fetch` | 必须跑在 **Node.js 运行时**（`api/` 下默认）而不是 Edge Runtime（下表）；`vercel.json` 的 SPA 回退用 `/((?!api/).*)` 排除 `/api`，不会被回退成 `index.html` |
 
-为什么是 `node-functions/`：
+为什么必须跑在 Node.js 运行时（不是 Edge Runtime）：
 
-| 目录 | 运行时 | 能不能拿到正文 |
+| 运行时 | 运行时形态 | 能不能拿到正文 |
 |---|---|---|
-| `edge-functions/` | V8 / Service-Worker 风格，**只有 Web `fetch`** | 很可能跟 undici 一样只拿到壳（同一个坑） |
-| `node-functions/` | 真 Node.js，可用 `node:https` 与完整 npm | 能复用已验证的 `server/relayNode.ts` |
+| Edge Runtime | V8 / Service-Worker 风格，**只有 Web `fetch`** | 很可能跟 undici 一样只拿到壳（同一个坑） |
+| Node.js 运行时（`api/` 目录默认） | 真 Node.js，可用 `node:https` 与完整 npm | 能复用已验证的 `server/relayNode.ts` |
 
 安全与隐私约束（每条都有测试兜着）：
 
@@ -252,24 +252,24 @@ interface SyncMetaRecord {                                          // 只一行
 云上端到端验通之后这些全部删了 —— 同一份逻辑现在只有一个运行位置，少一条「本地好的、云上不一样」的分叉。
 
 代价（已知并接受）：`npm run dev` 抓不到真实正文，导入页灯是红的、同步卡片报「回的是网页」，自动降级到备用通道。
-需要本地跑真函数时用 `edgeone pages dev`（http://localhost:8088），完整链路只能在云上验。
+需要本地跑真函数时用 `vercel dev`（Vercel CLI；首次 `vercel link`），完整链路也可在部署后的页面里验。
 
-> 另：Vercel 形态仍未做。它的 SPA rewrite `/(.*)` 会吞掉 `/api/*`，需先改成 `/((?!api/).*)`；
-> EdgeOne Pages 因为函数路由优先，没这个问题。部署细节见 §8。
+> 另：Vercel 的 SPA 回退必须用 `vercel.json` 写成 `/((?!api/).*)`（负向前瞻排除 `/api`）；
+> 写成 `/(.*)` 有把两个函数路由吞成 `index.html` 的风险，别改回去。部署细节见 §8。
 
 ---
 
-### 4.6 云端同步（`server/syncCore.ts` + `node-functions/api/data.ts` + `src/sync/`）
+### 4.6 云端同步（`server/syncCore.ts` + `api/data.ts` + `src/sync/`）
 
-静态托管站没有数据库，换设备/清浏览器缓存数据就没了。平台提供的持久化只有两种：
+静态托管站本身没有数据库，换设备/清浏览器缓存数据就没了。同步后端用平台的持久化存储：
 
 | 能力 | 结论 |
 |---|---|
-| 托管数据库 | **没有**（官方明确：无 SQL / 无 MongoDB） |
-| KV 存储 | 仅 edge-functions（V8）可用，要控制台开通 + 绑命名空间，`list` 每次上限 256 键 |
-| **Blob 存储** | `@edgeone/pages-blob`，`getStore('eatmap')` 首次调用自动建命名空间（零配置），1GB 免费、单对象 25MB，node-functions 可用 |
+| **Vercel Blob（私有）** | `@vercel/blob`（v3 要求 Node 22+）；在 Vercel 项目 Storage 里建 Private store 并连接项目，自动注入 `BLOB_STORE_ID` + `VERCEL_OIDC_TOKEN`（外部环境/CI 用 `BLOB_READ_WRITE_TOKEN`）；私有 URL 不带鉴权读不到 |
 
-所以：**Blob 的 key 前缀当「表」用**，整个空间就一个 `spaces/<spaceId>/state.json`。
+所以：**Blob 的 pathname 前缀当「表」用**，整个空间就一个 `spaces/<spaceId>/state.json`。
+适配（`api/data.ts`）：读 `get(key, { access: 'private', useCache: false })` 绕过 CDN 缓存直读源存储（读己之写），
+写 `put(key, value, { access: 'private', addRandomSuffix: false, allowOverwrite: true, contentType: 'application/json' })`，删 `del(key)`。
 
 #### 语义：本地为主，云上是一份带版本的全量快照
 
@@ -277,15 +277,16 @@ interface SyncMetaRecord {                                          // 只一行
 合并规则（谁的时间新、删除怎么压制）只有前端 `src/sync/merge.ts` 一份，两边各写一遍必然漂移。
 服务端只做三件事：校验快照、比 rev、存取存储。地图/榜单/离线全部照旧读 IndexedDB，同步挂了不影响浏览。
 
-#### 并发：rev 乐观锁（平台的锁不可依赖）
+#### 并发：rev 乐观锁
 
-`@edgeone/pages-blob` 的 `set(key, v, { onlyIfNew })` 在类型定义里标了 `@deprecated`、
-**底层不强制**（已存在的 key 照样覆盖），所以不能拿它当锁。改成版本号：
+Vercel Blob 的 `ifMatch` 条件写只能保证单次写入的原子性，但冲突时还要把服务端当前快照带回去给客户端合并
+（合并规则只在客户端一份），所以用版本号：
 
-- 客户端 PUT 带上自己拉到的 `baseRev`；服务端读当前快照（`consistency: 'strong'`，读己之写），
+- 客户端 PUT 带上自己拉到的 `baseRev`；服务端读当前快照（`useCache: false`，读己之写），
   `rev !== baseRev` 就回 **409 + 服务端当前快照**，客户端合并后重试（上限 2 次）；
 - `rev` 与 `updatedAt` 一律由服务端写，客户端带来的值不采信；
-- 快照响应恒带 `Cache-Control: no-store`，防中间层缓存把旧 rev 喂回来。
+- 快照响应恒带 `Cache-Control: no-store`，防中间层缓存把旧 rev 喂回来；
+- Vercel Functions 请求/响应体上限 4.5MB → `syncCore` 的应用层硬上限取 **4MiB（按 UTF-8 字节）**，超限回 413。
 
 #### 三条合并硬规则（`src/sync/merge.ts`）
 
@@ -456,7 +457,7 @@ travel 弱词（权重1）：玩、逛、看、风景、周末、假期、citywa
 
 **数据源：Open-Meteo**（`https://api.open-meteo.com/v1/forecast`）。选它的三条理由，都是实测过的：
 
-1. **免 API key** —— 站点的密钥只进 EdgeOne 环境变量，前端任何密钥都是泄漏；免 key 就免去了「为天气再开一条服务端通道」。
+1. **免 API key** —— 站点的密钥只进 Vercel 环境变量，前端任何密钥都是泄漏；免 key 就免去了「为天气再开一条服务端通道」。
 2. **CORS 全开** —— 带 `Origin` 请求实测回 `access-control-allow-origin: *`，预检也放行，所以**浏览器直连**。
 3. 一次请求就带回 7 天的 `weather_code` + 极值温度 + 降水概率，无需拼装。
 
@@ -653,15 +654,17 @@ eat-map/
 │   ├── collect-cities.mjs    # 城市库采集（§5.1）
 │   ├── build-cities.mjs      # 城市库生成（§5.1）
 │   └── build-china-geo.mjs   # 旅记几何采集（370 色块 + 34 省界）+ DP 简化 + 与城市库全量对账（§6.6）
-├── node-functions/           # 云上形态的服务端（EdgeOne Pages Node Functions，§4.5 / §4.6）
-│   ├── api/fetch.ts          # → /api/fetch，import 同一套 server/ 代码（零副本）
-│   └── api/data.ts           # → /api/data，读写 EdgeOne Blob 存储（存什么、为何不用 KV 见 §4.6）
+├── vercel.json               # Vercel 构建与路由配置（SPA 回退排除 /api，/assets 长缓存）
+├── api/                      # 云上形态的服务端（Vercel Functions，Node.js 运行时，§4.5 / §4.6）
+│   ├── fetch.ts              # → /api/fetch，import 同一套 server/ 代码（零副本）
+│   └── data.ts               # → /api/data，读写 Vercel Blob 私有存储（存什么见 §4.6）
 ├── server/                   # 浏览器外面那一跳（§4.5 / §4.6）
 │   ├── relayCore.ts          # 中转纯逻辑（零依赖、可单测）
 │   ├── relayNode.ts          # node:https 传输层
 │   ├── syncCore.ts           # 同步纯逻辑：口令哈希 / 快照校验 / rev 乐观并发（存储通过 SyncStore 注入）
 │   ├── relayCore.test.ts
-│   └── syncCore.test.ts
+│   ├── syncCore.test.ts
+│   └── apiHandlers.test.ts   # api/ 适配层：Web Request/Response 接线（不碰网络与 Blob）
 ├── public/
 │   └── favicon.svg
 └── src/
@@ -715,24 +718,30 @@ eat-map/
 
 ---
 
-## 8. 部署（当前仅在 EdgeOne Pages 跑通）
+## 8. 部署（Vercel）
 
-> **唯一验证过的平台是 Tencent Cloud EdgeOne Pages**。换别的静态托管要重新解决两件事：
-> ① `/api/*` 不能被 SPA 回退吞掉（函数路由必须优先于静态资源，否则就是 §4.5 那个「200 但回的是首页」的假绿灯）；
-> ② 得有真 Node 运行时能跑 `node:https`（§4.3 的请求指纹结论，edge-functions 的 V8 `fetch` 不行）。
-> Vercel 形态未做（它的 `/(.*)` rewrite 会吞掉 `/api/*`，得先改成 `/((?!api/).*)`），仓库里也不再保留 `vercel.json`。
+> **部署形态：Vercel**（静态站 `dist/` + 根目录 `api/` 两个 Vercel Functions + Vercel Blob 私有 store）。
+> 两个平台侧硬要求：① `/api/*` 不能被 SPA 回退吞掉 —— `vercel.json` 的 rewrite 用负向前瞻 `/((?!api/).*)` 排除 `/api`；
+> ② 函数必须跑在 **Node.js 运行时**（`api/` 下默认；能跑 `node:https`），不要切 Edge Runtime（V8/Web fetch 拿不到正文，§4.5）。
 
-1. 发布：推送到 Pages 关联的仓库即自动构建（Build Command `npm run build`，Output `dist`）。
-   `node-functions/` 由平台自动识别为函数并接上路由（`api/fetch.ts` → `/api/fetch`，`api/data.ts` → `/api/data`），
-   不需要单独的函数配置；Blob 命名空间首次 `getStore('eatmap')` 自动创建，控制台零开通步骤。
-2. 环境变量（Pages 项目设置里，可省）：`RELAY_ALLOWED_ORIGINS` —— 中转与同步接口**共用**这个 CORS 允许源，
-   不填默认 `*`。
-3. 本地验证：`npm run build && npm run preview` 只验静态构建；函数里的判定逻辑靠单测验（`server/*.test.ts`，core 不感知运行时，测的就是云上那份），
-   完整链路（真实抓取 + Blob 读写）只能在云上验，或用 `edgeone pages dev` 在本地跑真函数。
-4. **预览域 `*.edgeone.cool` 带时效签名，命令行 curl 一律 401**（`X-EOP-MSG: eo_time missing`），
-   所以别拿 curl 判定函数挂没挂 —— 要么在浏览器里测，要么绑正式域名。
-5. 域名：`*.edgeone.cool` 是预览域名且有有效期，生产要绑自有域名；绑域名后 `TILE_LAYERS` 可切换备选瓦片源。
-6. 提醒用户（README/关于页）：主存储在本浏览器，但可在「数据页」设空间口令自动上云（§4.6）；没设口令时清缓存仍会丢，导出 JSON 仍是兜底。
+1. 部署：`vercel --prod`（或在 Vercel 里导入 Git 仓库自动构建）。`vercel.json` 已写好 `framework: vite`、
+   `buildCommand: npm run build`、`outputDirectory: dist`；`api/fetch.ts` → `/api/fetch`、`api/data.ts` → `/api/data`
+   由平台自动识别为函数并接上路由，无需单独的函数配置。函数默认上限 300s，够 12s 的抓取超时。
+2. 同步存储开通（私有 Blob store，免费额度即可）：项目 **Storage → Create Storage → Blob → Private**，
+   连接项目后自动注入 `BLOB_STORE_ID` + `VERCEL_OIDC_TOKEN`（默认优先；也可勾选注入 `BLOB_READ_WRITE_TOKEN` 给外部/本地环境）。
+   CLI 一步到位：`vercel blob create-store eatmap --access private --yes`。
+   不建 store 也能部署：`/api/fetch` 照常，`/api/data` 会 500。
+3. 环境变量（都可省）：`RELAY_ALLOWED_ORIGINS` 中转与同步**共用**的 CORS 允许源（不填默认 `*`）；
+   `RELAY_CACHE_SECONDS` 中转缓存秒数（默认 0，`no-store`）。
+4. 本地验证：`npm run dev` 只跑前端（无 `/api/*`，灯红属预期）；`npm run build` 只验静态构建；
+   `vercel dev` 用 Vercel CLI 跑真函数（首次需 `vercel link`，Blob 凭据用 `vercel env pull` 拉进 `.env.local`）；
+   函数判定逻辑的单测在 `server/*.test.ts` 与 `server/apiHandlers.test.ts`。
+5. 平台限制：**Vercel Functions 请求/响应体上限 4.5MB** → `syncCore` 应用层上限收到 4MiB（按 UTF-8 字节），超限回 413；
+   函数默认区域 `iad1`（美东），对国内访问延迟敏感可在项目设置里改区域。
+6. 预览部署若开启 Deployment Protection，未登录的 curl 会得到 401 HTML（探活判定为死，属预期）；
+   在浏览器里登录后测，或绑自定义域名。
+7. **状态（诚实记录）**：Vercel 适配按官方文档完成，单测（含 `api/` 适配层 7 条）与构建通过；
+   真实 Vercel 项目上的端到端验证（真实抓取 + Blob 读写）待在有凭据的环境里补跑。
 
 ---
 
@@ -746,7 +755,7 @@ eat-map/
 | M3 | 识别与分类：城市识别、吃/玩打分、置信度标记 | 10 条样例链接 ≥8 条城市正确、≥7 条分类正确 |
 | M4 | 地图交互：城市气泡、抽屉列表、点击跳转、筛选 | 端到端：导入→图上出现→点击→跳转 |
 | M5 | 推荐榜单 + 数据管理（编辑/删除/导出/导入） | 排序符合 food 权重规则；导出文件可回灌 |
-| M6 | 词表与别名迭代（用真实误判样本回灌 lexicon/cities aliases）、部署上线 | 生产域名可访问（已达成：EdgeOne Pages，中转与同步均云上实测） |
+| M6 | 词表与别名迭代（用真实误判样本回灌 lexicon/cities aliases）、部署上线 | 生产域名可访问（原 EdgeOne Pages 已云上实测；2026-12 迁移到 Vercel，适配完成、云上实测待补） |
 
 ---
 
@@ -759,17 +768,18 @@ eat-map/
 | 抓取完全依赖站点自己的 `/api/fetch` 函数（平台侧改动 / 函数没接上路由时是静默变哑） | 降级 r.jina.ai → 公共代理，正文质量下降（截断 og + 站点 logo 当封面）但不至于不能用 | `RelayBar` 状态灯常驻导入页，能识别「200 + 回了个网页」这种被 SPA 回退吞掉的情况（只看状态码会误报绿灯）；路由与 env 见 §8 |
 | r.jina.ai 是外部依赖（匿名约 20 次/分钟，可能限流或下线） | 批量导入变慢或需降级 | 每通道独立超时 + 失败切换；`RATE_LIMIT_MS=1200` 节流；失败行给「重试 / 取词 / 手动」三条出口 |
 | Open-Meteo 也是外部依赖（免 key，但同样可能限流 / 改字段，§6.5） | 抽屉里的天气块拿不到 | 60 分钟 localStorage 缓存 + stale-while-revalidate + 8s 超时；失败只缩成一行提示，不参与主流程；字段解析一律容错（缺列就丢那天，不渲染 `NaN°`） |
-| 数据只在单浏览器 | 换设备丢失、清缓存丢失 | ~~只靠导出 JSON~~ → 已上云：空间口令 + EdgeOne Blob 快照自动同步（§4.6）；导出/导入仍作兜底 |
-| 同步接口 `/api/data` 公开可调 | 没口令的人乱写会污染 Blob（但进不了你的空间：目录按口令哈希分） | 快照服务端校验 + 8MB 体积上限 + 50_000 条上限；口令当密码保管（丢了 = 云上那份找不回） |
+| 数据只在单浏览器 | 换设备丢失、清缓存丢失 | ~~只靠导出 JSON~~ → 已上云：空间口令 + Vercel Blob 快照自动同步（§4.6）；导出/导入仍作兜底 |
+| 同步接口 `/api/data` 公开可调 | 没口令的人乱写会污染 Blob（但进不了你的空间：目录按口令哈希分） | 快照服务端校验 + 4MiB 体积上限 + 50_000 条上限；口令当密码保管（丢了 = 云上那份找不回） |
 | 多设备同时写（rev 冲突靠重试收敛） | 极端情况下一次推送要重试 2 次，超过就报错 | 409 带回服务端快照由客户端合并后重试；自用单主写入场景几乎碰不到 |
 | 删除标记只存 90 天（`SYNC_TTL_MS`） | 某设备离线超窗口会把别人早已删的记录拉回来 | 长期多端就调大窗口；或先拉后推、不要长期离线 |
-| EdgeOne Blob 默认 60s 最终一致 | rev 比对拿到旧值 → 误判冲突 | 读写全走 `consistency: 'strong'`，响应恒 `no-store`；**已云上实测**：PUT 得 rev:1 后立刻 GET 即读到 rev:1，未出现旧值 |
+| Vercel Blob 读侧 CDN 缓存（覆盖后最长 60s 读到旧值） | rev 比对拿到旧值 → 误判冲突 | 读全走 `useCache: false` 绕过 CDN 直读源存储（计入 Fast Origin Transfer）；响应恒 `no-store`；待云上实测 |
+| Vercel Functions 请求/响应体上限 4.5MB | 同步快照超过约 4MiB 会被 413 拒绝 | `syncCore` 应用层先按 4MiB 字节拦下并回 413；快照只存链接与元信息，导出 JSON 仍可兜底 |
 | 城市识别歧义（「海口」、「天津大学」类文本） | 误关联 | 通名上下文黑名单 + 同级才算歧义 + 置信度标黄人工复核；别名表持续迭代 |
 | 分类误判（吃玩混合视频） | 排序偏差 | 允许人工修改且 manual 不被覆盖；混合时默认偏「吃」 |
 | 城市库来自阿里 DataV.GeoAtlas（外部数据源，§5.1）：旅记的两份几何（色块 + 省界）也是从它一次性采集的 | 源头改了得重跑 `build-china-geo.mjs`；几何不进前端运行期，**不依赖对方可用性** | 采集有 `scripts/.china_geo_raw/` 缓存可离线重跑；生成时全量对账（城市→块、块→省），孤儿不为 0 就 `exit 1`；`adcode.test.ts` 再钉一道 |
 | 色块边界按 1.1km 容差简化过，且只有地级一层（§6.6） | 深缩放能看出折角；县级市没有自己的块 | `maxZoom` 锁 8；县级市并入上级地级块，面板里仍按城市列明细 |
-| 只在 EdgeOne Pages 一个平台验证过（函数目录名、Blob SDK、路由优先级都是平台特性） | 换平台得重做 §4.5/§4.6 的适配层 | 逻辑全在 `server/`（不感知运行时），新平台只需再写一个薄适配；§8 列了换平台必答的两题 |
-| 预览域 `*.edgeone.cool` 带时效签名且对 curl 一律 401 | 无法用 curl/脚本做回归，只能浏览器人工测 | 绑自有域名后可自动化；探活判定已改成只认 JSON 信封（§4.5） |
+| Vercel 适配尚未云上端到端实测（真实抓取 / Blob 读写需凭据） | 首次部署可能暴露平台差异 | 判定逻辑全在 `server/`（有单测），适配层只有 `api/` 两个薄文件；部署后按 §8 第 4 条在浏览器里各验一次抓取与同步 |
+| 预览部署开 Deployment Protection 时 curl 一律 401 HTML | 无法用 curl 做回归，只能浏览器人工测 | 绑自定义域名或关闭该预览部署的保护后再自动化；探活判定已改成只认 JSON 信封（§4.5） |
 | 小红书分享链带过期 token 参数 | 去重误判 | 入库前规范化 URL（strip query 中的临时参数，保留 noteId） |
 
 ---
@@ -784,5 +794,5 @@ npm i -D tailwindcss @types/leaflet
 npm run dev        # 本地开发 http://localhost:5173（只跑前端：无 /api/fetch 与 /api/data，灯红属预期）
 npm test           # vitest run（含 server/relayCore.test.ts 的无网络单测）
 npm run build      # 生产构建 → dist/
-# 发布：推送到 EdgeOne Pages 关联仓库自动构建（§8），本地调函数可用 `edgeone pages dev`
+# 发布：Vercel（§8），本地调函数可用 `vercel dev`
 ```

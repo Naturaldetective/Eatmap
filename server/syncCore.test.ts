@@ -53,7 +53,7 @@ async function req(
 ) {
   const q = new URLSearchParams(query).toString();
   const out = await handleSyncRequest(
-    { method, url: `/api/data${q ? '?' + q : ''}`, body, origin: 'https://eatmap.edgeone.cool' },
+    { method, url: `/api/data${q ? '?' + q : ''}`, body, origin: 'https://eatmap.vercel.app' },
     store,
   );
   return { ...out, json: () => JSON.parse(out.body) as CloudState & { ok: boolean; error?: string; rev?: number } };

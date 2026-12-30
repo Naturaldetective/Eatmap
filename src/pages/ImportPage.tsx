@@ -416,7 +416,7 @@ function RowEditor(p: EditorProps) {
 }
 
 /**
- * 中转服务状态灯（§4.5）。地址写死同源 /api/fetch（云上 node-functions 提供），
+ * 中转服务状态灯（§4.5）。地址写死同源 /api/fetch（云上 api/fetch 提供），
  * 本机 dev 上这个路径不存在，灯会是红的 —— 抓取自动降级，不阻塞开发。
  */
 function RelayBar() {
@@ -451,7 +451,7 @@ function RelayBar() {
         重新检测
       </button>
       <p className="w-full leading-relaxed text-ink-3">
-        中转是站点自己的函数（与页面同源），部署在 EdgeOne Pages 上就有。
+        中转是站点自己的函数（与页面同源），部署在 Vercel 上就有。
         灯红了只有两种情况：本地 dev（本机没有这个函数，属正常），或者站点没部署过函数
         —— 那种情况下抓取自动降级 r.jina.ai → 公共代理 → 分享文案粘贴。
       </p>

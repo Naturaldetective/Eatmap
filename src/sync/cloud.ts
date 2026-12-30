@@ -18,7 +18,7 @@ import type { CloudSnapshot } from './merge';
 
 const LS_PASS = 'eatmap.spacePass';
 const LS_AUTO = 'eatmap.syncAuto';
-/** 同步函数的路由路径（与 node-functions/api/data.ts 同名）：同源，不需要也不能配 */
+/** 同步函数的路由路径（与 api/data.ts 同名）：同源，不需要也不能配 */
 const SYNC_PATH = '/api/data';
 /** 409 之后的重试次数：两次都撞说明有设备在疯狂写，再撞下去只是耗流量 */
 const MAX_RETRY = 2;
@@ -173,7 +173,7 @@ export async function syncNow(opts: { force?: boolean; pull?: boolean } = {}): P
 
 /**
  * 把本地全量推上去。rev 冲突就重新拉一次、合并、再推（最多 MAX_RETRY 次）。
- * 指纹一致且没 force 时直接跳过，省掉一次 8MB 上限的 PUT。
+ * 指纹一致且没 force 时直接跳过，省掉一次 4MiB 上限的 PUT。
  */
 async function pushSnapshot(spaceId: string, remote: CloudSnapshot | null, force: boolean): Promise<number | null> {
   let serverState = remote;

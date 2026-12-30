@@ -1,11 +1,11 @@
 /**
  * 抓取中转的浏览器侧入口（§4.5）。
- * 逻辑与传输都在云上：node-functions/api/fetch.ts（内部 import server/ 那套 relayCore/relayNode）。
+ * 逻辑与传输都在云上：api/fetch.ts（Vercel Function，内部 import server/ 那套 relayCore/relayNode）。
  * 地址不再可配：中转函数与静态站同源，写死相对路径就是开发和线上的唯一正确写法；
  * 本机 dev 没有这个路径（vite 不代理），探活灯会是红的，自动降级到备用通道。
  */
 
-/** 中转函数的路由路径（与 node-functions/api/fetch.ts 同名） */
+/** 中转函数的路由路径（与 api/fetch.ts 同名） */
 export const RELAY_FETCH_PATH = '/api/fetch';
 
 /**
