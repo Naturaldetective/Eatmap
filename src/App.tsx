@@ -13,7 +13,7 @@ import type { IconName } from './ui/Icon';
 const NAV_ITEMS: { to: string; label: string; icon: IconName }[] = [
   { to: '/', label: '地图', icon: 'map' },
   { to: '/journal', label: '旅记', icon: 'flag' },
-  { to: '/import', label: '导入', icon: 'inbox' },
+  { to: '/import', label: '录入', icon: 'inbox' },
   { to: '/ranking', label: '推荐', icon: 'ranking' },
   { to: '/data', label: '数据', icon: 'data' },
 ];

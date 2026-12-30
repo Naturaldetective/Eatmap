@@ -155,7 +155,7 @@ export default function DataPage() {
           <li className="kd-card border-dashed px-6 py-10 text-center">
             <Icon name="inbox" className="mx-auto h-8 w-8 text-ink-3" strokeWidth={1.4} />
             <p className="mt-2.5 text-[13.5px] font-medium text-ink">还没有数据</p>
-            <p className="mt-1 text-[12px] text-ink-3">可在导入页添加链接，或用上方的「载入示例数据」先看效果</p>
+            <p className="mt-1 text-[12px] text-ink-3">可在录入页手动添加餐馆，或用上方的「载入示例数据」先看效果</p>
           </li>
         )}
         {videos.map((v) => (
@@ -185,15 +185,17 @@ export default function DataPage() {
               <option value="food">吃</option>
               <option value="travel">玩</option>
             </select>
-            <a
-              href={v.url}
-              target="_blank"
-              rel="noreferrer"
-              title="打开原视频"
-              className="rounded-md p-1.5 text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink"
-            >
-              <Icon name="external" className="h-4 w-4" />
-            </a>
+            {/^https?:\/\//i.test(v.url) && (
+              <a
+                href={v.url}
+                target="_blank"
+                rel="noreferrer"
+                title="打开原视频"
+                className="rounded-md p-1.5 text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink"
+              >
+                <Icon name="external" className="h-4 w-4" />
+              </a>
+            )}
             <button
               onClick={() => { if (confirm(`删除「${v.title}」？`)) void guard(() => deleteVideo(v.id), '已删除'); }}
               title="删除"
@@ -201,11 +203,13 @@ export default function DataPage() {
             >
               <Icon name="trash" className="h-4 w-4" />
             </button>
-            <span className="flex w-full items-center gap-1.5 text-[11px] text-ink-3">
+            <span className="flex w-full flex-wrap items-center gap-1.5 text-[11px] text-ink-3">
               <i className={`kd-dot ${CAT_DOT[v.category]}`} />
-              {cityByCode.get(v.cityCode)?.name ?? '未识别'} · {v.platform} ·{' '}
+              {cityByCode.get(v.cityCode)?.name ?? '未识别'} · {v.platform === 'manual' ? '手动录入' : v.platform} ·{' '}
               {v.categorySource === 'manual' ? '人工' : '自动'} ·{' '}
               <span className="tabular-nums">{new Date(v.parsedAt).toLocaleDateString('zh-CN')}</span>
+              {v.address && <span className="w-full break-words">地址：{v.address}</span>}
+              {v.desc && <span className="w-full break-words">特色菜：{v.desc}</span>}
             </span>
           </li>
         ))}

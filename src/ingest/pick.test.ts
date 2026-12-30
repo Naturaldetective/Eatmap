@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildPickScript, parsePickList, parsePickResult } from './pick';
 
-describe('取词脚本（中转失效时的兜底，只读当前已渲染的笔记页）', () => {
+describe('取词脚本（抓取失效时的兜底，只读当前已渲染的笔记页）', () => {
   it('脚本含 og 与 #detail-* 双兜底、copy 回传，并拒绝非笔记页', () => {
     const s = buildPickScript();
     expect(s).toContain("og('og:title')");

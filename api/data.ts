@@ -52,7 +52,7 @@ export default {
       },
       blobStore(),
       {
-        allowedOrigins: process.env.RELAY_ALLOWED_ORIGINS ?? '',
+        allowedOrigins: process.env.SYNC_ALLOWED_ORIGINS ?? process.env.RELAY_ALLOWED_ORIGINS ?? '',
       },
     );
     return new Response(out.body || null, { status: out.status, headers: out.headers });

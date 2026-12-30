@@ -22,7 +22,7 @@ const wechatArticle = `
 
 const wechatVarFallback = `<html><head></head><body><script>var msg_title='淄博烧烤还剩多少热度';var msg_desc='烧烤 小饼 蘸料 测评';</script></body></html>`;
 
-/** 中转通道（r.jina.ai）回传的是渲染后的 DOM：正文在 #detail-desc，话题在 #detail-tag-id */
+/** 渲染通道（r.jina.ai）回传的是渲染后的 DOM：正文在 #detail-desc，话题在 #detail-tag-id */
 const xhsRenderedDom = `<html><head>
 <meta property="og:title" content="丹东只有草莓？最值得吃的是大海鲜和小黄牛 - 小红书">
 <meta property="og:description" content="#趁开海吃口鲜 @吃货薯 丹东是整个北方的“美食孤岛”">

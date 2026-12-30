@@ -69,7 +69,7 @@ function rxFirst(html: string, patterns: RegExp[]): string {
 
 /**
  * 提取标题/描述/封面（§4.2）。
- * 小红书走中转通道时拿回的是**渲染后的 DOM**，优先读 #detail-title / #detail-desc（比截断的
+ * 小红书走渲染通道（r.jina.ai）时拿回的是**渲染后的 DOM**，优先读 #detail-title / #detail-desc（比截断的
  * og:description 完整）；直连/原始 HTML 只有 og meta。
  * 未登录且无 token 时返回的是 404/站点页，这类站点级标题视为无效，由调用方走手动降级（§4.3）。
  */

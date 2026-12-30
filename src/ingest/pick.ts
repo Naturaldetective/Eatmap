@@ -1,10 +1,10 @@
 import type { VideoMeta } from './extract';
 
 /**
- * 取词脚本：中转也失效时的兜底，只读**当前已渲染的笔记页** DOM（不发任何请求）。
+ * 取词脚本：抓取通道也失效时的兜底，只读**当前已渲染的笔记页** DOM（不发任何请求）。
  * 为什么不做成批量 fetch：页签里的 fetch 必带 Sec-Fetch-Dest: empty（禁止头，JS 改不了），
  * 且会自动带上登录态 cookie，实测两种 token 都被踢 /login 只回 36KB 壳（反而比不登录还差）；
- * 批量请走 §4.5 的中转服务，或在 App 里粘整段分享文案（自带标题+话题，完全免抓取）。
+ * 批量请在 App 里粘整段分享文案（自带标题+话题，完全免抓取）。
  */
 export function buildPickScript(): string {
   return `(() => {

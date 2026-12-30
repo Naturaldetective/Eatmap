@@ -22,6 +22,7 @@ const CAT_DOT: Record<Category, string> = {
 };
 
 const fmtDay = (ts: number) => new Date(ts).toLocaleDateString('zh-CN');
+const hasLink = (url: string) => /^https?:\/\//i.test(url);
 
 export default function CityDrawer({ city, category, onClose }: Props) {
   /** 存的是该城全量记录：城市「去过」按所有记录派生，不能跟着筛选走 */
@@ -54,6 +55,7 @@ export default function CityDrawer({ city, category, onClose }: Props) {
     () => (all ? (visitedCitiesOf(all.filter(isVisited))[0] ?? null) : null),
     [all],
   );
+  const hasAnyLink = (videos ?? []).some((v) => hasLink(v.url));
 
   return (
     <aside className="absolute right-0 top-0 z-[1000] flex h-full w-[340px] max-w-[85vw] flex-col border-l border-line bg-canvas shadow-float">
@@ -86,20 +88,15 @@ export default function CityDrawer({ city, category, onClose }: Props) {
         <CityWeather city={city} />
         {videos === null && <p className="p-6 text-center text-[13px] text-ink-3">加载中…</p>}
         {videos?.length === 0 && (
-          <p className="p-6 text-center text-[13px] text-ink-3">该筛选下暂无视频</p>
+          <p className="p-6 text-center text-[13px] text-ink-3">该筛选下暂无记录</p>
         )}
-        {videos?.map((v) => (
-          /* 卡片整体是个 <a>，而按钮不能嵌在 <a> 里（交互元素嵌套不合法），
-             * 所以外套一层 relative div，点亮按钮作为兄弟节点浮在右上角。 */
-          <div key={v.id} className="relative mb-2 last:mb-0">
-            <a
-              href={v.url}
-              target="_blank"
-              rel="noreferrer"
-              className={`flex gap-2.5 rounded-xl border p-2.5 transition-shadow hover:shadow-soft ${
-                v.visitedAt ? 'border-food/35 bg-food/[0.04]' : 'border-line bg-surface'
-              }`}
-            >
+        {videos?.map((v) => {
+          const clickable = hasLink(v.url);
+          const cardClass = `flex gap-2.5 rounded-xl border p-2.5 transition-shadow ${
+            clickable ? 'hover:shadow-soft' : ''
+          } ${v.visitedAt ? 'border-food/35 bg-food/[0.04]' : 'border-line bg-surface'}`;
+          const body = (
+            <>
               {v.cover ? (
                 <img src={v.cover} alt="" className="h-14 w-14 shrink-0 rounded-lg object-cover" loading="lazy" />
               ) : (
@@ -129,29 +126,51 @@ export default function CityDrawer({ city, category, onClose }: Props) {
                     </span>
                   )}
                 </div>
+                {v.desc && (
+                  <p className="mt-1 line-clamp-2 text-[11.5px] leading-snug text-ink-2">特色菜：{v.desc}</p>
+                )}
+                {v.address && (
+                  <p className="mt-0.5 flex items-start gap-1 text-[11px] leading-snug text-ink-3">
+                    <Icon name="pin" className="mt-px h-3 w-3 shrink-0" />
+                    <span className="break-words">{v.address}</span>
+                  </p>
+                )}
               </div>
-            </a>
-            <button
-              onClick={() => void toggle(v)}
-              disabled={pending === v.id}
-              aria-pressed={!!v.visitedAt}
-              aria-label={v.visitedAt ? '取消点亮' : '点亮「我去过这里」'}
-              title={v.visitedAt ? `已点亮 · ${fmtDay(v.visitedAt)}（再点取消）` : '点亮「我去过这里」'}
-              className={`absolute right-1.5 top-1.5 z-[1] rounded-md border p-1 transition-colors disabled:opacity-40 ${
-                v.visitedAt
-                  ? 'border-food/40 bg-food/10 text-food'
-                  : 'border-line bg-surface text-ink-3 hover:border-food/40 hover:text-food'
-              }`}
-            >
-              <Icon name="flag" className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        ))}
+            </>
+          );
+          return (
+            /* 卡片整体可点击时是 <a>，而按钮不能嵌在 <a> 里（交互元素嵌套不合法），
+             * 所以外套一层 relative div，点亮按钮作为兄弟节点浮在右上角。 */
+            <div key={v.id} className="relative mb-2 last:mb-0">
+              {clickable ? (
+                <a href={v.url} target="_blank" rel="noreferrer" className={cardClass}>
+                  {body}
+                </a>
+              ) : (
+                <div className={cardClass}>{body}</div>
+              )}
+              <button
+                onClick={() => void toggle(v)}
+                disabled={pending === v.id}
+                aria-pressed={!!v.visitedAt}
+                aria-label={v.visitedAt ? '取消点亮' : '点亮「我去过这里」'}
+                title={v.visitedAt ? `已点亮 · ${fmtDay(v.visitedAt)}（再点取消）` : '点亮「我去过这里」'}
+                className={`absolute right-1.5 top-1.5 z-[1] rounded-md border p-1 transition-colors disabled:opacity-40 ${
+                  v.visitedAt
+                    ? 'border-food/40 bg-food/10 text-food'
+                    : 'border-line bg-surface text-ink-3 hover:border-food/40 hover:text-food'
+                }`}
+              >
+                <Icon name="flag" className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          );
+        })}
       </div>
 
       <footer className="flex shrink-0 items-center justify-center gap-1 border-t border-line bg-surface px-4 py-2 text-[11px] text-ink-3">
-        <Icon name="external" className="h-3 w-3" />
-        点击卡片在新标签打开原视频 · 右上角旗帜标记「去过」
+        {hasAnyLink && <Icon name="external" className="h-3 w-3" />}
+        {hasAnyLink ? '点击卡片在新标签打开原视频 · 右上角旗帜标记「去过」' : '右上角旗帜标记「去过」'}
       </footer>
     </aside>
   );

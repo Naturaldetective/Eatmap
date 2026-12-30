@@ -1,8 +1,7 @@
 /**
  * 云端同步的服务端逻辑（§3.4 的云上形态 / §4.6）。
  *
- * 与中转（relayCore）同一套架构约定：**纯逻辑、不感知运行时**，
- * 存储通过 SyncStore 注入 —— 云上是 Vercel Blob 私有（api/data.ts），
+ * **纯逻辑、不感知运行时**：存储通过 SyncStore 注入 —— 云上是 Vercel Blob 私有（api/data.ts），
  * 单测注入内存实现，两边跑的是同一份判定代码。
  *
  * 为什么不用平台锁：Vercel Blob 的 ifMatch 条件写只能保证单次写入原子性，但冲突时还要把
@@ -15,13 +14,41 @@
  * 线上流的只是它的哈希（等价于 bearer：拿到哈希就等于拿到空间，所以口令要当密码保管）。
  */
 import { createHash } from 'node:crypto';
-import { relayCorsHeaders } from './relayCore';
-import type { RelayEnv, RelayHttpResponse } from './relayCore';
 
-export type SyncEnv = RelayEnv & {
+export interface SyncEnv {
+  /** 逗号分隔的 Origin 白名单；配了就只回这些源（不配则回 *，同源调用方无所谓） */
+  allowedOrigins?: string;
   /** 单份快照的体积上限（字节），不配用 DEFAULT_MAX_BODY_BYTES */
   maxBytes?: number;
-};
+}
+
+export interface SyncHttpResponse {
+  status: number;
+  headers: Record<string, string>;
+  body: string;
+}
+
+/** 同步接口放开的跨源方法 */
+const SYNC_METHODS = 'GET, PUT, DELETE, OPTIONS';
+
+function corsHeaders(origin: string | undefined, env: SyncEnv, requestHeaders?: string): Record<string, string> {
+  const list = (env.allowedOrigins ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const allow = list.length
+    ? origin && list.includes(origin)
+      ? origin
+      : list[0]
+    : '*';
+  return {
+    'Access-Control-Allow-Origin': allow,
+    'Access-Control-Allow-Headers': requestHeaders || 'content-type',
+    'Access-Control-Allow-Methods': SYNC_METHODS,
+    // 回 * 时不随 Origin 变，不能发空的 Vary（会让中间层以为要按源分开存）
+    ...(list.length ? { Vary: 'Origin' } : {}),
+  };
+}
 
 /** 服务端只认这三个字段名，改形状要同时动 validateState 与前端 mergeState */
 export const SYNC_STATE_VERSION = 1;
@@ -31,8 +58,6 @@ const SPACE_ID_LEN = 16;
 /** 单份快照的硬上限：Vercel Functions 请求/响应体上限 4.5MB，应用层按 UTF-8 字节取 4MiB 先行拦下 */
 const DEFAULT_MAX_BODY_BYTES = 4 * 1024 * 1024;
 const MAX_VIDEOS = 50_000;
-/** 同步接口放开的跨源方法（中转只有 GET，两者不要共用一份方法表） */
-const SYNC_METHODS = 'GET, PUT, DELETE, OPTIONS';
 
 /** 注入的存储：云上 Blob 实现这三个方法即可（单测用内存 map） */
 export interface SyncStore {
@@ -43,7 +68,7 @@ export interface SyncStore {
 
 export interface SyncRequestInput {
   method: string;
-  /** 完整请求 URL（含 query），与 relayCore 的入参口径一致 */
+  /** 完整请求 URL（含 query） */
   url: string;
   body?: string;
   origin?: string;
@@ -56,6 +81,7 @@ export interface SyncVideo {
   platform: string;
   title: string;
   desc?: string;
+  address?: string;
   cover?: string;
   category: string;
   categorySource: string;
@@ -149,11 +175,11 @@ function envelope(
   payload: unknown,
   origin: string | undefined,
   env: SyncEnv,
-): RelayHttpResponse {
+): SyncHttpResponse {
   return {
     status,
     headers: {
-      ...relayCorsHeaders(origin, env, undefined, SYNC_METHODS),
+      ...corsHeaders(origin, env),
       'Content-Type': 'application/json; charset=utf-8',
       // 快照是可变状态，任何中间层都不许缓存（Blob 读侧还有一层 CDN 缓存，已经够烦人了）
       'Cache-Control': 'no-store',
@@ -172,12 +198,12 @@ export async function handleSyncRequest(
   input: SyncRequestInput,
   store: SyncStore,
   env: SyncEnv = {},
-): Promise<RelayHttpResponse> {
+): Promise<SyncHttpResponse> {
   const json = (status: number, payload: unknown) => envelope(status, payload, input.origin, env);
   const method = (input.method || 'GET').toUpperCase();
 
   if (method === 'OPTIONS') {
-    return { status: 204, headers: relayCorsHeaders(input.origin, env, '', SYNC_METHODS), body: '' };
+    return { status: 204, headers: corsHeaders(input.origin, env, ''), body: '' };
   }
 
   let spaceId = '';

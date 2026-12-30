@@ -4,7 +4,7 @@ import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 
 /** ============ 类型定义（与 DEVELOPMENT.md §3 对应） ============ */
 
-export type Platform = 'xiaohongshu' | 'wechat';
+export type Platform = 'xiaohongshu' | 'wechat' | 'manual';
 export type Category = 'food' | 'travel' | 'unknown';
 type CategorySource = 'auto' | 'manual';
 
@@ -12,8 +12,12 @@ export interface VideoRecord {
   id: string;
   url: string;
   platform: Platform;
+  /** 餐馆名称（历史链接数据为原帖标题） */
   title: string;
+  /** 特色菜（历史链接数据为原帖正文摘要） */
   desc?: string;
+  /** 详细地址（手动录入） */
+  address?: string;
   cover?: string;
   category: Category;
   categorySource: CategorySource;

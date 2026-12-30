@@ -116,6 +116,28 @@ describe('同步接口：拉 / 推 / 版本冲突 / 删空间', () => {
     expect(state.videos[0].title).toBe('成都探店');
   });
 
+  it('手动录入的 cover 图片地址随快照原样往返', async () => {
+    const store = memStore();
+    const cover = '/api/media?key=images%2F00000000-0000-0000-0000-000000000001.jpg';
+    const s = snapshot({
+      videos: [
+        {
+          ...snapshot().videos[0],
+          url: 'manual://510100/%E7%8E%89%E6%9E%97%E4%B8%B2%E4%B8%B2%E9%A6%99/%E6%88%90%E9%83%BD',
+          platform: 'manual',
+          address: '成都市武侯区玉林南路 10 号',
+          cover,
+        },
+      ],
+    });
+    const put = await req(store, 'PUT', { space: SPACE, baseRev: '0' }, JSON.stringify(s));
+    expect(put.status).toBe(200);
+    const got = await req(store, 'GET', { space: SPACE });
+    const state = (got.json() as unknown as { state: CloudState }).state;
+    expect(state.videos[0].cover).toBe(cover);
+    expect(state.videos[0].address).toBe('成都市武侯区玉林南路 10 号');
+  });
+
   it('服务端自己定 rev 与 updatedAt，不采信客户端带来的值', async () => {
     const store = memStore();
     await req(store, 'PUT', { space: SPACE, baseRev: '0' }, JSON.stringify(snapshot({ rev: 999, updatedAt: 1 })));
@@ -171,7 +193,7 @@ describe('同步接口：拉 / 推 / 版本冲突 / 删空间', () => {
     expect(r.status).toBe(413);
   });
 
-  it('预检要放开 PUT / DELETE（中转只有 GET）', async () => {
+  it('预检要放开 PUT / DELETE', async () => {
     const r = await req(memStore(), 'OPTIONS', { space: SPACE });
     expect(r.status).toBe(204);
     expect(r.headers['Access-Control-Allow-Methods']).toContain('PUT');

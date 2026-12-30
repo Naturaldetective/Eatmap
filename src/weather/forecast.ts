@@ -4,8 +4,7 @@ import { describeWeather, isHeavySnow } from './wmo';
 /**
  * 城市未来一周天气（§6.5）。
  * 数据源 Open-Meteo：免 key、CORS 全开（实测响应与预检都回 `access-control-allow-origin: *`），
- * 所以浏览器直连即可，**不需要**走我们那个为小红书准备的 /api/fetch 中转 ——
- * 它的域名白名单是刻意收窄到三个域的，为一个公开天气接口放宽它不划算。
+ * 所以浏览器直连即可。
  */
 
 const ENDPOINT = 'https://api.open-meteo.com/v1/forecast';

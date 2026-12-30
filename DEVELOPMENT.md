@@ -52,7 +52,7 @@
 ### 1.3 明确的设计约束（先说清楚，避免后期返工）
 
 1. **默认数据只在浏览器本地**：IndexedDB 绑定「域名 + 浏览器 + 浏览器用户配置」，换设备/换浏览器/清缓存即丢失。因此 F6 的导出/导入 JSON 是**必须**做的备份通道，不是可选功能；跨设备则靠可选的云端同步（§4.6，不设口令就仍然纯本地）。
-2. **本体是纯静态站，服务端只有两个同源函数**：浏览器里 fetch 拿不到小红书正文（§4.3），所以抓取那一跳必须在浏览器外面跑 —— 它就是站点自己的函数 `/api/fetch`（§4.5）；同步走 `/api/data`（§4.6）。两者都是 Vercel Functions（根目录 `api/`），本机 `npm run dev` 没有这两个路径。
+2. **本体是纯静态站，服务端只有一个同源函数**：同步走 `/api/data`（§4.6），是 Vercel Function（根目录 `api/`），本机 `npm run dev` 没有这个路径。抓取不放服务端：原来专门解析小红书的 `/api/fetch` 中转服务已移除，导入走浏览器侧直连 + r.jina.ai + 公共代理降级（§4.3）。
 3. **不存储视频本身**：只存链接 URL + 元信息，点击跳转到原平台，无版权与存储压力。
 
 ---
@@ -67,8 +67,8 @@
 | UI 组件 | Tailwind CSS + 少量自绘组件（或 shadcn/ui） | 保持轻量 |
 | 城市数据 | 内置 `cities.json`（743 条地级市+县级市，含别名），由 DataV.GeoAtlas 权威区划数据生成（见 §5.1）| 无后端也能离线完成「城市名→坐标」转换 |
 | 视频分类 | 规则 + 词频打分（纯前端，见 §5） | 不上大模型：无后端、零成本、可解释、可人工纠正 |
-| 跨域抓取 | 站点自己的同源函数 `/api/fetch`（`api/fetch.ts`，唯一运行位置，§4.5）+ r.jina.ai 与公共 CORS 代理（降级），全不可用时走分享文案/页签取词/手动录入（§4.3） | 浏览器发不出小红书愿意回正文的那个请求（请求指纹，§4.3），必须有一跳在浏览器外面 |
-| 部署 | Vercel（静态站 + 根目录 `api/` Vercel Functions，§4.5 / §4.6） | 平台 Node.js 运行时能跑 `node:https`；平台 Blob 私有存储当同步后端 |
+| 跨域抓取 | 浏览器侧降级：直连 → r.jina.ai → 公共 CORS 代理（§4.3），全不可用时走分享文案/页签取词/手动录入 | 不再自建中转服务；第三方通道够用且无需维护服务端抓取 |
+| 部署 | Vercel（静态站 + 根目录 `api/` Vercel Function，§4.6） | 平台 Blob 私有存储当同步后端 |
 
 > ⚠️ 不用 AMap/百度地图 JS SDK 的原因：需要开发者 key、配额管理，且 Leaflet + 高德瓦片已满足「打点 + 点击」的全部需求。若后续要行政区边界、POI 搜索再引入高德 Web 服务 API。
 
@@ -165,21 +165,18 @@ interface SyncMetaRecord {                                          // 只一行
 ### 4.3 跨域对策（按顺序降级）
 
 1. **直连尝试** `fetch(url)` —— 少数环境可用，作为第一试。
-2. **中转函数（当前主力通道，§4.5）**：站点自己的同源函数 `/api/fetch`（云上 `api/` 函数），
-   地址已在代码里写死为同源相对路径，无需任何配置。它不回 HTML 而是回**结构化 JSON**（`FetchHtmlResult.meta`）：正文未截断、
-   话题已归一（`#丹东美食[话题]#` → `#丹东美食#`，识别因此走 `tag` 来源而不是 `desc`）、封面是真图。
-3. **`https://r.jina.ai/{url}` + `x-return-format: html`**：第三方无头渲染中转，
+2. **`https://r.jina.ai/{url}` + `x-return-format: html`**（当前主力通道）：第三方无头渲染中转，
    CORS 开放、境内可达（实测 1~3s）、无需 API key（匿名额度约 20 次/分钟，故 `RATE_LIMIT_MS=1200` 节流）。
    回传的是渲染后的 DOM，所以 §4.2 的 `#detail-*` 选择器直接命中；但只能拿到截断的 og 与站点 logo 当封面。
-4. **公共 CORS 代理**（仅作公众号兜底）：`api.allorigins.win/raw`（实测对小红书直接 408）、
+3. **公共 CORS 代理**（仅作公众号兜底）：`api.allorigins.win/raw`（实测对小红书直接 408）、
    `api.codetabs.com/v1/proxy`（境内不可达）。列表在 `src/ingest/proxies.ts`，可增删排序、每通道自带超时与失败切换。
-5. **分享文案免网络解析**：小红书 App 复制的分享文案自带「标题 + 链接 + #话题」，`parseShareText()` 直接解析出元数据并进识别，**完全不走抓取**。
-6. **页签取词（一次一条）**：中转失效时展开助手 —— `buildPickScript()` 生成的脚本在**已打开的笔记页签** Console 执行，
+4. **分享文案免网络解析**：小红书 App 复制的分享文案自带「标题 + 链接 + #话题」，`parseShareText()` 直接解析出元数据并进识别，**完全不走抓取**。
+5. **页签取词（一次一条）**：抓取失效时展开助手 —— `buildPickScript()` 生成的脚本在**已打开的笔记页签** Console 执行，
    读已渲染 DOM（`#detail-title` / `#detail-desc` / 话题）并 `copy()` 回传 JSON，粘回导入页写入。
    实测不能改成「脚本里批量 fetch 多条」：同源 `fetch()` 别的笔记时小红书只回 48KB 的 SPA 壳（无 og、无正文），
    真因是 fetch 必带禁止头 `Sec-Fetch-Dest: empty`（JS 改不了）且会自动带上登录 cookie，见下方第二次更正；
-   批量请走 §4.5 的中转服务，或 §4.3-5 的分享文案粘贴（`parsePickList()` 仍支持一次粘多条取词结果）。
-7. **手动录入（兜底）**：以上都不行时用户自己填标题+描述，系统照常识别。
+   批量请用 §4.3-4 的分享文案粘贴（`parsePickList()` 仍支持一次粘多条取词结果）。
+6. **手动录入（兜底）**：以上都不行时用户自己填标题+描述，系统照常识别。
 
 > ⚠️ **M6 结论的第一次更正（2026-10 复测）**：原判定「小红书对匿名请求 302 到登录页、任何代理都拿不到正文」**是错的**，
 > 根因在我们自己：`normalizeUrl()` 为去重把 `xsec_token` 剥掉后再去抓，而小红书**正是用这个 token 给分享链放行**。
@@ -188,7 +185,7 @@ interface SyncMetaRecord {                                          // 只一行
 > 因此规则改为：**抓取用原地址（`Row.fetchUrl`，含 token），入库/去重用规范地址（`Row.url`，已去 token）**，
 > 两者由 `splitLinks()` 一次产出；token 有有效期，所以**不入库**，只在本次会话的行里存活。
 > 另：`corsproxy.io` 需付费 key（401），已从通道列表移除；「登录墙不可绕过」的说法作废，
-> 但第三方中转仍是外部依赖，故 §4.3-5/6/7 三条免抓取路径继续保留为兜底。
+> 但第三方中转仍是外部依赖，故 §4.3-4/5/6 三条免抓取路径继续保留为兜底。
 >
 > ⚠️ **第二次更正（同日，做中转时实测）**：第一次更正之后又判定「`xsec_source=app_share` 的 token 在 web 端强制登录、
 > 只能收 pc_share」，**同样是误判** —— ImportPage 当时据此对 app_share 链接提前判失败（白白扔掉能成功的链接）。
@@ -197,67 +194,25 @@ interface SyncMetaRecord {                                          // 只一行
 > 与 token 来自哪个端无关，所以早退已删除，`shareSource()` 降级为纯诊断信息。另两条硬边界（都实测过，别再重试）：
 > **浏览器内的 `fetch` 拿不到正文**（同源也不行，`Sec-Fetch-Dest: empty` 是禁止头）；
 > **Node 的 `global fetch`（undici）也拿不到**（同一组头只回 36KB 壳），只有 `node:https` 原生请求给出 70KB 正文 ——
-> 差别在请求指纹（undici 把 header 名全小写、顺序固定），细节见 §4.5。
+> 差别在请求指纹（undici 把 header 名全小写、顺序固定）。
+>
+> 📌 **当前状态**：曾经按上述结论做过同源 `/api/fetch` 中转（§4.5），**现已按需求移除**；抓取回到浏览器侧
+> 直连 → r.jina.ai → 公共代理 → 免抓取入口的降级链，不再维护任何服务端抓取代码。
 
 ### 4.4 重复导入
 
 按 `url` 唯一索引检测；重复时提示「已存在，跳过 / 覆盖」。短链先解析成长链再比对。
 
-### 4.5 中转函数（`server/` 纯逻辑 + `api/fetch.ts`）
+### 4.5 抓取中转（已移除）
 
-「像不像真实导航」是服务端判的，而浏览器发出的请求一定带着改不了的禁止头（§4.3 第二次更正），
-所以这一跳必须挪到浏览器外面 —— 它就是站点自己的一个函数，与页面同源：
+原实现是站点自己的同源函数 `/api/fetch`（`api/fetch.ts` + `server/relayCore.ts` + `server/relayNode.ts`），
+用 `node:https` 凑齐「请求头三件套」绕过平台反脚本判定，并解析 `__INITIAL_STATE__` 拿全文与真封面。
+**该服务已整体删除**（连带前端 `src/ingest/relay.ts`、`RelayBar` 状态灯、`proxies.ts` 里的中转通道）。
 
-```
-浏览器 ──同源 /api/fetch?url=<带 token 原链>──▶ Vercel Function (api/fetch.ts) ──node:https──▶ 小红书
-                                            ◀── JSON {ok,platform,status,finalUrl,meta}
-```
-
-三个文件，边界刻意切开（**换平台只动最上面那层**）：
-
-| 文件 | 职责 | 为什么这么切 |
-|---|---|---|
-| `server/relayCore.ts` | 纯逻辑：域名白名单、注入三头、`__INITIAL_STATE__` 解析、退化到 og / `msg_title`、HTTP 请求与响应组装 | 不 import 任何 node 模块，所以能在 vitest 里用 stub 传输层单测（`server/relayCore.test.ts`，17 条） |
-| `server/relayNode.ts` | 传输层：`node:https` 原生请求 + 手动跟随重定向 | 换成 `global fetch` 就取不到正文，文件头已钉死这条注释 |
-| `api/fetch.ts` | 平台适配：Vercel Functions 的 Web 标准 `Request`/`Response` ↔ 上面两个，路由 `/api/fetch` | 必须跑在 **Node.js 运行时**（`api/` 下默认）而不是 Edge Runtime（下表）；`vercel.json` 的 SPA 回退用 `/((?!api/).*)` 排除 `/api`，不会被回退成 `index.html` |
-
-为什么必须跑在 Node.js 运行时（不是 Edge Runtime）：
-
-| 运行时 | 运行时形态 | 能不能拿到正文 |
-|---|---|---|
-| Edge Runtime | V8 / Service-Worker 风格，**只有 Web `fetch`** | 很可能跟 undici 一样只拿到壳（同一个坑） |
-| Node.js 运行时（`api/` 目录默认） | 真 Node.js，可用 `node:https` 与完整 npm | 能复用已验证的 `server/relayNode.ts` |
-
-安全与隐私约束（每条都有测试兜着）：
-
-- **目标域名白名单**（`www.xiaohongshu.com` / `xhslink.com` / `mp.weixin.qq.com`，仅 http(s)），白名单外一律 400 且**不发出请求** ——
-  否则这个公开端点就变成了通用代理（白名单与「每跳复校」在服务端仍然生效，所以它能拿的只有三个域）。
-- **重定向每一跳重新校验**白名单（防 SSRF 跳去 `169.254.169.254` / 内网地址）。
-- 响应 `Cache-Control: no-store`：`xsec_token` 是凭证，不能被任何中间层缓存留下。
-- 日志只打 `host + pathname`，token 在 query 里，进不了日志。
-- `Access-Control-Allow-Origin` 默认 `*`（同源调用其实用不上 CORS）；设 `RELAY_ALLOWED_ORIGINS` 后精确回源 + `Vary: Origin`。
-
-前端侧（`src/ingest/relay.ts`）**地址写死同源 `/api/fetch`，不可配**：函数与站点同源，再给一个输入框只是多一条能填错的路。
-`RelayBar` 拿一条不存在的白名单地址探活，**只认中转自己的 JSON 信封**（`relayProbeVerdict`）：
-400/502 只要信封在就算活，而「200 + HTML」算死 —— 纯静态托管会把未知路径回退成 `index.html` 并给 200，
-只看状态码会把「站点上根本没中转」报成绿灯（云上实测过：应答 200 · 111ms，回的却是首页）。
-封面域 `sns-webpic-qc.xhscdn.com` 实测无防盗链（带不带 Referer 都 200），但站内给的是 `http://`，中转已升成 `https://`，否则被混合内容拦截。
-
-#### 已删除的本机形态（别再加回来）
-
-云上函数可用之前，这一跳跑在自己机器上：`scripts/relay.mjs`（`npm run relay`，只绑 `127.0.0.1:8787`）
-+ vite `server.proxy` + 导入页的中转地址输入框（localStorage `eatmap.relayUrl`）+ 构建期变量 `VITE_RELAY_URL`
-+ 为「云上页面调本机 127.0.0.1」而发的 `Access-Control-Allow-Private-Network` 头；
-同步侧还有 `.eatmap-sync/` 文件存储（`server/syncFileStore.ts`）与同步卡片的接口地址输入框。
-云上端到端验通之后这些全部删了 —— 同一份逻辑现在只有一个运行位置，少一条「本地好的、云上不一样」的分叉。
-
-代价（已知并接受）：`npm run dev` 抓不到真实正文，导入页灯是红的、同步卡片报「回的是网页」，自动降级到备用通道。
-需要本地跑真函数时用 `vercel dev`（Vercel CLI；首次 `vercel link`），完整链路也可在部署后的页面里验。
-
-> 另：Vercel 的 SPA 回退必须用 `vercel.json` 写成 `/((?!api/).*)`（负向前瞻排除 `/api`）；
-> 写成 `/(.*)` 有把两个函数路由吞成 `index.html` 的风险，别改回去。部署细节见 §8。
-
----
+- 现在抓取链路见 §4.3（直连 → r.jina.ai → 公共代理 → 分享文案 / 页签取词 / 手动录入）。
+- 同步接口 `/api/data` 的 CORS 头与响应信封已内联回 `server/syncCore.ts`，不再依赖任何抓取模块；
+  允许源环境变量改名为 `SYNC_ALLOWED_ORIGINS`（仍兼容旧名 `RELAY_ALLOWED_ORIGINS`）。
+- 原先为运行中转而要求的 Node.js 运行时说明一并作废；`api/data.ts` 照旧由平台默认运行时承载。
 
 ### 4.6 云端同步（`server/syncCore.ts` + `api/data.ts` + `src/sync/`）
 
@@ -355,7 +310,7 @@ Vercel Blob 的 `ifMatch` 条件写只能保证单次写入的原子性，但冲
 扩库到 743 城后漏城概率大降，但正文来源本身仍不可信，故已把 desc 上限压到 0.55（一律标黄），
 该行为由 `src/ingest/geo.test.ts` 「正文唯一命中标准名 → 仍 <0.6 强制复核」钉住。
 
-同一个样本还暴露了第二个问题：中转取回全文后该笔记的话题已归一成 `#丹东美食#`（应为 0.9 不标黄），
+同一个样本还暴露了第二个问题：抓取通道取回全文后该笔记的话题已归一成 `#丹东美食#`（应为 0.9 不标黄），
 却被正文里的「鸭绿江的**入海口**」误算出一个海口当竞争城市、一路压到 0.55。因此加了
 `FALSE_CONTEXT` 通名黑名单 + 「歧义只算同级」两条规则（上面的规则 2 与 4），
 由 `geo.test.ts` 「通名上下文不算地名 / 话题结论不被正文顺带提到的城市拖黄」
@@ -426,7 +381,6 @@ travel 弱词（权重1）：玩、逛、看、风景、周末、假期、citywa
 
 - 大 textarea：每行一条链接，粘贴即解析，逐行显示状态机：
   `排队 → 抓取中 → 成功(展示 城市/分类 预览) / 失败(可重试/转手动)`。
-- 顶部「中转服务」状态条（`RelayBar`，§4.5）：绿/红灯 + 探活耗时 + 当前地址，可直接填已部署的中转地址（存 localStorage）。
 - 解析完成的行允许就地微调（下拉改城市、切分类），确认后入库。
 - 低置信度用 `.kd-low`（暗金描边 + 米黄底 + `alert` 细线图标），不用 tailwind 亮 amber 粗边。
 
@@ -461,8 +415,7 @@ travel 弱词（权重1）：玩、逛、看、风景、周末、假期、citywa
 2. **CORS 全开** —— 带 `Origin` 请求实测回 `access-control-allow-origin: *`，预检也放行，所以**浏览器直连**。
 3. 一次请求就带回 7 天的 `weather_code` + 极值温度 + 降水概率，无需拼装。
 
-> **不要**把这一跳塞进 `/api/fetch`（§4.5）。那个中转的域名白名单是刻意收窄到三个域的，
-> 为一个公开天气接口放宽它，等于给 SSRF 面开门 —— 天气根本不需要服务端。
+> 天气是纯浏览器直连，不要为它新增任何服务端通道（否则等于给 SSRF 面开门）。
 
 **参数与解析**（`buildForecastUrl` / `parseForecast`）：
 
@@ -655,14 +608,10 @@ eat-map/
 │   ├── build-cities.mjs      # 城市库生成（§5.1）
 │   └── build-china-geo.mjs   # 旅记几何采集（370 色块 + 34 省界）+ DP 简化 + 与城市库全量对账（§6.6）
 ├── vercel.json               # Vercel 构建与路由配置（SPA 回退排除 /api，/assets 长缓存）
-├── api/                      # 云上形态的服务端（Vercel Functions，Node.js 运行时，§4.5 / §4.6）
-│   ├── fetch.ts              # → /api/fetch，import 同一套 server/ 代码（零副本）
+├── api/                      # 云上形态的服务端（Vercel Functions，§4.6）
 │   └── data.ts               # → /api/data，读写 Vercel Blob 私有存储（存什么见 §4.6）
-├── server/                   # 浏览器外面那一跳（§4.5 / §4.6）
-│   ├── relayCore.ts          # 中转纯逻辑（零依赖、可单测）
-│   ├── relayNode.ts          # node:https 传输层
+├── server/                   # 云上服务端判定逻辑（§4.6）
 │   ├── syncCore.ts           # 同步纯逻辑：口令哈希 / 快照校验 / rev 乐观并发（存储通过 SyncStore 注入）
-│   ├── relayCore.test.ts
 │   ├── syncCore.test.ts
 │   └── apiHandlers.test.ts   # api/ 适配层：Web Request/Response 接线（不碰网络与 Blob）
 ├── public/
@@ -680,9 +629,8 @@ eat-map/
     │   └── SyncCard.tsx      # 数据页的同步状态与设置卡片
     ├── ingest/
     │   ├── parse.ts          # 链接识别正则、平台判断
-    │   ├── fetch.ts          # 直连→中转→代理链→降级 的抓取管线
-    │   ├── relay.ts          # 前端侧中转地址配置 + 探活（§4.5）
-    │   ├── proxies.ts        # 通道列表（中转排首位，每通道带超时/metaJson）
+    │   ├── fetch.ts          # 直连→代理链→降级 的抓取管线
+    │   ├── proxies.ts        # 通道列表（r.jina.ai 与公共代理，每通道带超时）
     │   ├── geo.ts            # 城市识别
     │   ├── classify.ts       # 吃/玩分类器
     │   └── lexicon.ts        # 词表（持续迭代处）
@@ -707,7 +655,7 @@ eat-map/
     ├── pages/
     │   ├── MapPage.tsx
     │   ├── JournalPage.tsx   # 旅记页：色块地图（右下角战果卡）+ 点击面板（省份 · 城市，亮/未亮都开）
-    │   ├── ImportPage.tsx    # 链接导入 + RelayBar 中转状态灯
+    │   ├── ImportPage.tsx    # 链接导入（含分享文案粘贴与页签取词兜底）
     │   ├── RankingPage.tsx
     │   └── DataPage.tsx      # 导出/导入/编辑/删除 + SyncCard 云端同步
     └── ui/                   # 通用组件、样式
@@ -720,28 +668,26 @@ eat-map/
 
 ## 8. 部署（Vercel）
 
-> **部署形态：Vercel**（静态站 `dist/` + 根目录 `api/` 两个 Vercel Functions + Vercel Blob 私有 store）。
-> 两个平台侧硬要求：① `/api/*` 不能被 SPA 回退吞掉 —— `vercel.json` 的 rewrite 用负向前瞻 `/((?!api/).*)` 排除 `/api`；
-> ② 函数必须跑在 **Node.js 运行时**（`api/` 下默认；能跑 `node:https`），不要切 Edge Runtime（V8/Web fetch 拿不到正文，§4.5）。
+> **部署形态：Vercel**（静态站 `dist/` + 根目录 `api/` 一个 Vercel Function + Vercel Blob 私有 store）。
+> 平台侧要求：`/api/*` 不能被 SPA 回退吞掉 —— `vercel.json` 的 rewrite 用负向前瞻 `/((?!api/).*)` 排除 `/api`。
 
 1. 部署：`vercel --prod`（或在 Vercel 里导入 Git 仓库自动构建）。`vercel.json` 已写好 `framework: vite`、
-   `buildCommand: npm run build`、`outputDirectory: dist`；`api/fetch.ts` → `/api/fetch`、`api/data.ts` → `/api/data`
-   由平台自动识别为函数并接上路由，无需单独的函数配置。函数默认上限 300s，够 12s 的抓取超时。
+   `buildCommand: npm run build`、`outputDirectory: dist`；`api/data.ts` → `/api/data`
+   由平台自动识别为函数并接上路由，无需单独的函数配置。
 2. 同步存储开通（私有 Blob store，免费额度即可）：项目 **Storage → Create Storage → Blob → Private**，
    连接项目后自动注入 `BLOB_STORE_ID` + `VERCEL_OIDC_TOKEN`（默认优先；也可勾选注入 `BLOB_READ_WRITE_TOKEN` 给外部/本地环境）。
    CLI 一步到位：`vercel blob create-store eatmap --access private --yes`。
-   不建 store 也能部署：`/api/fetch` 照常，`/api/data` 会 500。
-3. 环境变量（都可省）：`RELAY_ALLOWED_ORIGINS` 中转与同步**共用**的 CORS 允许源（不填默认 `*`）；
-   `RELAY_CACHE_SECONDS` 中转缓存秒数（默认 0，`no-store`）。
-4. 本地验证：`npm run dev` 只跑前端（无 `/api/*`，灯红属预期）；`npm run build` 只验静态构建；
+   不建 store 也能部署：静态站与抓取照常，`/api/data` 会 500。
+3. 环境变量（可省）：`SYNC_ALLOWED_ORIGINS` 同步接口 CORS 允许源（不填默认 `*`；仍兼容旧名 `RELAY_ALLOWED_ORIGINS`）。
+4. 本地验证：`npm run dev` 只跑前端（无 `/api/*`，同步卡片会报「回的是网页」属预期）；`npm run build` 只验静态构建；
    `vercel dev` 用 Vercel CLI 跑真函数（首次需 `vercel link`，Blob 凭据用 `vercel env pull` 拉进 `.env.local`）；
    函数判定逻辑的单测在 `server/*.test.ts` 与 `server/apiHandlers.test.ts`。
 5. 平台限制：**Vercel Functions 请求/响应体上限 4.5MB** → `syncCore` 应用层上限收到 4MiB（按 UTF-8 字节），超限回 413；
    函数默认区域 `iad1`（美东），对国内访问延迟敏感可在项目设置里改区域。
 6. 预览部署若开启 Deployment Protection，未登录的 curl 会得到 401 HTML（探活判定为死，属预期）；
    在浏览器里登录后测，或绑自定义域名。
-7. **状态（诚实记录）**：Vercel 适配按官方文档完成，单测（含 `api/` 适配层 7 条）与构建通过；
-   真实 Vercel 项目上的端到端验证（真实抓取 + Blob 读写）待在有凭据的环境里补跑。
+7. **状态（诚实记录）**：Vercel 适配按官方文档完成，单测（含 `api/` 适配层 4 条）与构建通过；
+   真实 Vercel 项目上的端到端验证（Blob 读写）待在有凭据的环境里补跑。
 
 ---
 
@@ -764,8 +710,8 @@ eat-map/
 | 风险 | 影响 | 缓解 |
 |---|---|---|
 | 小红书分享链必须带 xsec_token（~~曾误判为「登录墙不可绕过」~~，见 §4.3） | 去 token 的裸地址必被踢到 404 | 抓取用原地址、入库去 token；token 过期时走分享文案 / 页签取词 / 手动三条兜底 |
-| ~~app_share 的 token 在 web 端强制登录~~（第二次误判，已证伪，见 §4.3） | 曾经把本来能成功的链接提前判失败 | 早退已删除；真门槛是请求头三件套 + `node:https`，由中转代跑 |
-| 抓取完全依赖站点自己的 `/api/fetch` 函数（平台侧改动 / 函数没接上路由时是静默变哑） | 降级 r.jina.ai → 公共代理，正文质量下降（截断 og + 站点 logo 当封面）但不至于不能用 | `RelayBar` 状态灯常驻导入页，能识别「200 + 回了个网页」这种被 SPA 回退吞掉的情况（只看状态码会误报绿灯）；路由与 env 见 §8 |
+| ~~app_share 的 token 在 web 端强制登录~~（第二次误判，已证伪，见 §4.3） | 曾经把本来能成功的链接提前判失败 | 早退已删除；真门槛是请求头三件套 + `node:https`，后者已随中转服务一起移除（§4.5） |
+| 抓取没有自建中转，依赖浏览器直连与第三方渲染/代理通道 | 直连通常被小红书拦下，r.jina.ai 限流或下线时只能走公共代理（对小红书基本无效），正文质量下降（截断 og + 站点 logo 当封面） | 失败行给「重试 / 取词 / 手动」三条出口；分享文案粘贴与页签取词完全免抓取 |
 | r.jina.ai 是外部依赖（匿名约 20 次/分钟，可能限流或下线） | 批量导入变慢或需降级 | 每通道独立超时 + 失败切换；`RATE_LIMIT_MS=1200` 节流；失败行给「重试 / 取词 / 手动」三条出口 |
 | Open-Meteo 也是外部依赖（免 key，但同样可能限流 / 改字段，§6.5） | 抽屉里的天气块拿不到 | 60 分钟 localStorage 缓存 + stale-while-revalidate + 8s 超时；失败只缩成一行提示，不参与主流程；字段解析一律容错（缺列就丢那天，不渲染 `NaN°`） |
 | 数据只在单浏览器 | 换设备丢失、清缓存丢失 | ~~只靠导出 JSON~~ → 已上云：空间口令 + Vercel Blob 快照自动同步（§4.6）；导出/导入仍作兜底 |
@@ -778,8 +724,8 @@ eat-map/
 | 分类误判（吃玩混合视频） | 排序偏差 | 允许人工修改且 manual 不被覆盖；混合时默认偏「吃」 |
 | 城市库来自阿里 DataV.GeoAtlas（外部数据源，§5.1）：旅记的两份几何（色块 + 省界）也是从它一次性采集的 | 源头改了得重跑 `build-china-geo.mjs`；几何不进前端运行期，**不依赖对方可用性** | 采集有 `scripts/.china_geo_raw/` 缓存可离线重跑；生成时全量对账（城市→块、块→省），孤儿不为 0 就 `exit 1`；`adcode.test.ts` 再钉一道 |
 | 色块边界按 1.1km 容差简化过，且只有地级一层（§6.6） | 深缩放能看出折角；县级市没有自己的块 | `maxZoom` 锁 8；县级市并入上级地级块，面板里仍按城市列明细 |
-| Vercel 适配尚未云上端到端实测（真实抓取 / Blob 读写需凭据） | 首次部署可能暴露平台差异 | 判定逻辑全在 `server/`（有单测），适配层只有 `api/` 两个薄文件；部署后按 §8 第 4 条在浏览器里各验一次抓取与同步 |
-| 预览部署开 Deployment Protection 时 curl 一律 401 HTML | 无法用 curl 做回归，只能浏览器人工测 | 绑自定义域名或关闭该预览部署的保护后再自动化；探活判定已改成只认 JSON 信封（§4.5） |
+| Vercel 适配尚未云上端到端实测（Blob 读写需凭据） | 首次部署可能暴露平台差异 | 判定逻辑全在 `server/`（有单测），适配层只有 `api/data.ts` 一个薄文件；部署后按 §8 第 4 条在浏览器里验一次同步 |
+| 预览部署开 Deployment Protection 时 curl 一律 401 HTML | 无法用 curl 做回归，只能浏览器人工测 | 绑自定义域名或关闭该预览部署的保护后再自动化 |
 | 小红书分享链带过期 token 参数 | 去重误判 | 入库前规范化 URL（strip query 中的临时参数，保留 noteId） |
 
 ---
@@ -791,8 +737,8 @@ npm create vite@latest eat-map -- --template react-ts
 cd eat-map
 npm i leaflet react-leaflet idb
 npm i -D tailwindcss @types/leaflet
-npm run dev        # 本地开发 http://localhost:5173（只跑前端：无 /api/fetch 与 /api/data，灯红属预期）
-npm test           # vitest run（含 server/relayCore.test.ts 的无网络单测）
+npm run dev        # 本地开发 http://localhost:5173（只跑前端：无 /api/data，同步卡片报「回的是网页」属预期）
+npm test           # vitest run（含 server/syncCore.test.ts 等无网络单测）
 npm run build      # 生产构建 → dist/
 # 发布：Vercel（§8），本地调函数可用 `vercel dev`
 ```

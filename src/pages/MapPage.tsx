@@ -165,10 +165,10 @@ export default function MapPage() {
             <Icon name="bowl" className="mx-auto h-9 w-9 text-ink-3" strokeWidth={1.4} />
             <p className="mt-3 text-[15px] font-semibold text-ink">地图上还没有气泡</p>
             <p className="mt-1.5 text-[12.5px] leading-relaxed text-ink-3">
-              导入小红书 / 公众号视频链接，城市气泡会自动落在这里
+              在录入页手动添加餐馆，城市气泡会自动落在这里
             </p>
             <Link to="/import" className="kd-btn kd-btn-primary mx-auto mt-4">
-              去导入
+              去录入
             </Link>
           </div>
         </div>

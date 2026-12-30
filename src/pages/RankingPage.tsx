@@ -38,7 +38,7 @@ export default function RankingPage() {
           <Icon name="mountain" className="mx-auto h-9 w-9 text-ink-3" strokeWidth={1.4} />
           <p className="mt-3 text-[14px] font-semibold text-ink">暂无推荐数据</p>
           <p className="mt-1 text-[12.5px] text-ink-3">
-            先在导入页添加链接，或在
+            先在录入页手动添加餐馆，或在
             <Link to="/data" className="mx-0.5 text-food underline decoration-line-2 underline-offset-2">
               数据页
             </Link>

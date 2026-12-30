@@ -217,15 +217,22 @@ export default function JournalPage() {
                       </span>
                       <span className="ml-auto tabular-nums">{fmtDay(v.visitedAt)}</span>
                     </div>
-                    <a
-                      href={v.url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="mt-0.5 flex items-start gap-1.5 text-[13px] text-ink transition-colors hover:text-food"
-                    >
-                      <span className="min-w-0 flex-1 break-words">{v.title || '(无标题)'}</span>
-                      <Icon name="external" className="mt-0.5 h-3 w-3 shrink-0 text-ink-3" />
-                    </a>
+                    {/^https?:\/\//i.test(v.url) ? (
+                      <a
+                        href={v.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="mt-0.5 flex items-start gap-1.5 text-[13px] text-ink transition-colors hover:text-food"
+                      >
+                        <span className="min-w-0 flex-1 break-words">{v.title || '(无标题)'}</span>
+                        <Icon name="external" className="mt-0.5 h-3 w-3 shrink-0 text-ink-3" />
+                      </a>
+                    ) : (
+                      <>
+                        <p className="mt-0.5 break-words text-[13px] text-ink">{v.title || '(无标题)'}</p>
+                        {v.address && <p className="mt-0.5 break-words text-[11px] text-ink-3">{v.address}</p>}
+                      </>
+                    )}
                   </li>
                 ))}
               </ol>
