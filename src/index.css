@@ -40,6 +40,10 @@
     'Comic Sans MS', var(--font-round);
 }
 
+html {
+  color-scheme: light;
+}
+
 html,
 body,
 #root {

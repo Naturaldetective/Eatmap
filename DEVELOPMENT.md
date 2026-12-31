@@ -101,7 +101,7 @@ scripts/        # 城市与行政区划几何数据生成脚本
 
 ## 8. 部署（Vercel）
 
-1. 导入仓库，框架 Vite，构建命令 `npm run build`，输出 `dist`（`vercel.json` 已配好 SPA rewrite 排除 `/api`）。
+1. 导入仓库，框架 Vite，构建命令 `npm run build`，输出 `dist`（`vercel.json` 已配好 SPA rewrite 排除 `/api` 与 `/assets`）。
 2. Vercel 项目里创建 Private Blob store 并连接项目，平台注入 `BLOB_STORE_ID` / `BLOB_READ_WRITE_TOKEN`（或其他 OIDC 变量）；重新部署生效。
 3. `api/*.ts` 为 Node ESM Function，相对导入 `server/*.js` 必须带 `.js` 后缀（线上入口是编译后的 `api/*.js`）。
 4. 本地：`npm run dev` 只跑前端（无 `/api`）；要跑函数用 `vercel dev`（需 link 项目与 Blob 环境）或直接部署后验证。

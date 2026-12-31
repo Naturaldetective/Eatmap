@@ -5,7 +5,7 @@
 设计与实现说明在 [DEVELOPMENT.md](./DEVELOPMENT.md)，这份 README 只讲怎么用、有哪些能力。
 
 > **部署：Vercel**（静态站 + 根目录 `api/` 的 `/api/data` 同步函数与 `/api/media` 图片函数；同用一个 Vercel Blob 私有 store）。
-> 能力依赖：SPA 回退 rewrite 排除 `/api`（`vercel.json` 已配成 `/((?!api/).*)`）。
+> 能力依赖：SPA 回退 rewrite 排除 `/api` 与 `/assets`（`vercel.json` 已配成 `/((?!api/|assets/).*)`）。
 > 部署与 Blob 开通步骤见 [DEVELOPMENT.md](./DEVELOPMENT.md) 的部署章节；判定逻辑都在 `server/`，换平台只动 `api/` 这层薄适配。
 
 ## 功能
@@ -91,7 +91,7 @@ eat-map/
 ## 已知局限
 
 - 数据采集为手动录入，不支持链接抓取。
-- 部署形态：Vercel（`vercel.json` + 根目录 `api/data.ts` / `api/media.ts` 函数 + Vercel Blob 私有 store）。`vercel.json` 的 SPA 回退写成 `/((?!api/).*)`，避免把 `/api/*` 吞成 `index.html`。
+- 部署形态：Vercel（`vercel.json` + 根目录 `api/data.ts` / `api/media.ts` 函数 + Vercel Blob 私有 store）。`vercel.json` 的 SPA 回退写成 `/((?!api/|assets/).*)`，避免把 `/api/*` 与静态资源吞成 `index.html`（资源缺失应返回 404，不能带着 immutable 缓存成 HTML）。
 - 云端同步与图片上传依赖 Vercel 项目里已创建并连接的 Private Blob store（自动注入 `BLOB_STORE_ID` + `VERCEL_OIDC_TOKEN`；外部运行用 `BLOB_READ_WRITE_TOKEN`）；不建也可以部署静态站，只是 `/api/*` 会报错。
 - Vercel Functions 请求体上限 4.5MB：同步快照的应用层上限收到 4MiB（按 UTF-8 字节算），超过回 413；图片在客户端先压缩，服务端再按单张 2MB 兜底拦截。
 - 预览部署若开了 Deployment Protection，未登录请求可能拿到 401，需登录后测或绑自定义域名。
