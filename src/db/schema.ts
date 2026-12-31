@@ -7,22 +7,34 @@ import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 export type Category = 'food' | 'travel' | 'unknown';
 type CategorySource = 'auto' | 'manual';
 
+/** 一道特色菜：菜品名 + 评价 + 对应图片 */
+export interface DishItem {
+  /** 菜品 */
+  name: string;
+  /** 评价 */
+  review?: string;
+  /** 对应图片地址 */
+  image?: string;
+}
+
 export interface VideoRecord {
   id: string;
   url: string;
   /** 餐馆名称 */
   title: string;
-  /** 特色菜 */
+  /** 旧版特色菜整段文本；新记录用 dishes 明细 */
   desc?: string;
+  /** 特色菜明细（菜品 / 评价 / 对应图片），手动录入新记录写这个 */
+  dishes?: DishItem[];
   /** 详细地址 */
   address?: string;
   /** 区县全称（如 武侯区）；手动录入必填，旧记录可能为空 */
   district?: string;
   /** 区县 adcode，用于地图放大后按区县坐标定位 */
   districtCode?: string;
-  /** 旧记录单图字段；新记录用 images */
+  /** 旧版单图字段；新记录图片挂在 dishes[].image */
   cover?: string;
-  /** 餐馆图片地址列表 */
+  /** 旧版餐馆图片地址列表；新记录图片挂在 dishes[].image */
   images?: string[];
   category: Category;
   categorySource: CategorySource;

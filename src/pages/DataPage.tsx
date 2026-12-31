@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   deleteVideo,
   exportVideos,
+  dishImagesOf,
   getAllCities,
   imagesOf,
   importVideos,
@@ -174,7 +175,7 @@ export default function DataPage() {
         {videos.map((v) => {
           const cityName = cityByCode.get(v.cityCode)?.name;
           const navUrl = amapSearchUrl({ address: v.address, name: v.title, city: cityName });
-          const imgCount = imagesOf(v).length;
+          const imgCount = imagesOf(v).length + dishImagesOf(v).length;
           return (
             <li key={v.id} className="kd-card flex flex-wrap items-center gap-2.5 px-3.5 py-2.5 text-[13px]">
               <input
@@ -265,7 +266,13 @@ export default function DataPage() {
                 <span className="tabular-nums">{new Date(v.parsedAt).toLocaleDateString('zh-CN')}</span>
                 {imgCount > 0 && <span>· {imgCount} 张图片</span>}
                 {v.address && <span className="w-full break-words">地址：{v.address}</span>}
-                {v.desc && <span className="w-full break-words">特色菜：{v.desc}</span>}
+                {v.dishes?.length ? (
+                  <span className="w-full break-words">
+                    菜品：{v.dishes.map((d) => (d.review ? `${d.name}（${d.review}）` : d.name)).join('、')}
+                  </span>
+                ) : (
+                  v.desc && <span className="w-full break-words">特色菜：{v.desc}</span>
+                )}
               </span>
             </li>
           );

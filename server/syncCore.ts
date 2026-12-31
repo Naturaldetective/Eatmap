@@ -37,11 +37,18 @@ export interface SyncRequestInput {
 }
 
 /** 云端快照：全量 videos + 删除标记（tombstone 不带就「删了又复活」） */
+export interface SyncDish {
+  name: string;
+  review?: string;
+  image?: string;
+}
+
 export interface SyncVideo {
   id: string;
   url: string;
   title: string;
   desc?: string;
+  dishes?: SyncDish[];
   address?: string;
   district?: string;
   districtCode?: string;

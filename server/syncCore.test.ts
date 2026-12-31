@@ -120,6 +120,20 @@ describe('同步接口：拉 / 推 / 版本冲突', () => {
     expect(state.videos[0].visitedAt).toBe(1_700_000_000_001);
   });
 
+  it('dishes（菜品/评价/对应图片）随快照原样往返', async () => {
+    const store = memStore();
+    const dishes = [
+      { name: '虾饺', review: '皮薄馅足', image: '/api/media?key=images%2Fdish-1.jpg' },
+      { name: '叉烧包', review: '松软微甜' },
+    ];
+    const s = snapshot({ videos: [{ ...snapshot().videos[0], dishes }] });
+    const put = await req(store, 'PUT', { baseRev: '0' }, JSON.stringify(s));
+    expect(put.status).toBe(200);
+    const got = await req(store, 'GET');
+    const state = (got.json() as unknown as { state: CloudState }).state;
+    expect(state.videos[0].dishes).toEqual(dishes);
+  });
+
   it('服务端自己定 rev 与 updatedAt，不采信客户端带来的值', async () => {
     const store = memStore();
     await req(store, 'PUT', { baseRev: '0' }, JSON.stringify(snapshot({ rev: 999, updatedAt: 1 })));

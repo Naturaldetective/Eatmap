@@ -6,8 +6,8 @@
 
 | 路由 | 页面 | 说明 |
 | --- | --- | --- |
-| `/` | 地图 | 城市气泡、放大后区县气泡、筛选/搜索、城市抽屉（天气 + 条目列表 + 多图灯箱 + 高德导航 + 点亮） |
-| `/import` | 手动录入 | 城市（可搜索）、区县、详细地址、餐馆名称、特色菜 + 多张图片上传 |
+| `/` | 地图 | 城市气泡、放大后区县气泡、筛选/搜索、城市抽屉（天气 + 条目列表 + 菜品/评价/图片展示 + 图片灯箱 + 高德导航 + 点亮） |
+| `/import` | 手动录入 | 城市（可搜索）、区县、详细地址、餐馆名称、特色菜行（菜品 / 评价 / 对应图片，可增删行） |
 | `/ranking` | 榜单 | 按城市聚合得分排行，点击跳地图并定位 |
 | `/journal` | 旅记 | 行政区划色块地图，点亮过的城市高亮，右侧面板列出已点亮条目 |
 | `/data` | 数据管理 | 同步状态卡片、JSON 导入导出、示例数据、条目编辑/删除 |
@@ -27,7 +27,8 @@ IndexedDB `eatmap`，当前 `DB_VERSION = 2`：
 
 ```ts
 id, url, title, desc?, address?,
-cover?, images?,            // cover 为旧单图/首图兼容字段；新记录写 images[]
+dishes?: { name, review?, image? }[],  // 特色菜明细：菜品 / 评价 / 对应图片（手动录入新格式）
+cover?, images?,            // 旧版餐馆图片兼容字段；新记录图片挂在 dishes[].image
 category, categorySource, cityCode, geoConfidence?,
 district?, districtCode?,  // 区县全称 / adcode；手动录入必填，旧记录可为空
 parsedAt, updatedAt?, note?, visitedAt?
@@ -36,15 +37,15 @@ parsedAt, updatedAt?, note?, visitedAt?
 - 所有 IndexedDB 访问经 `src/db/`；跨表事务集中在 `sync.ts`。
 - 手动录入地址为 `manual://<cityCode>/<encodeURIComponent(name)>/<encodeURIComponent(address)>`，用于同城同名同地址查重。
 - 派生数据不落库：`countByCity`、`countByDistrict`、`getRanking`（`food*3 + travel*1`）、`visitedCitiesOf`（`visitedAt` 派生城市去过）。
-- `imagesOf(v)` 统一读取图片列表：`images` 非空用 `images`，否则退回 `[cover]`。
+- `imagesOf(v)` 读取旧版餐馆图片（`images` 优先，否则退回 `[cover]`）；`dishImagesOf(v)` 读取 `dishes[].image`。
 - 导出/导入 JSON：`exportVideos` / `importVideos(strategy: 'skip' | 'overwrite')`。
 
-## 3. 多图上传（`src/media/` + `api/media.ts` + `server/mediaCore.ts`）
+## 3. 菜品图片上传（`src/media/` + `api/media.ts` + `server/mediaCore.ts`）
 
-1. 录入页 `<input multiple>` 可分批多选；每张经 `compressImage` 转为最长边 1280px 的 JPEG（目标 ≤ 600KB）。
-2. 提交时逐张 `uploadRestaurantImage` → `POST /api/media` multipart 字段 `file`。
+1. 特色菜每行配一个图片选择按钮；图片经 `compressImage` 转为最长边 1280px 的 JPEG（目标 ≤ 600KB），可在提交前更换或移除。
+2. 提交时逐行上传有图的菜品：`uploadRestaurantImage` → `POST /api/media` multipart 字段 `file`。
 3. 服务端校验类型（JPG/PNG/WebP/GIF）、非空、单张 ≤ 2MB，写入私有 Blob `images/<uuid>.<ext>`，返回 `/api/media?key=images%2F...`。
-4. 记录保存 `images` 数组，并把第一张同时写入 `cover`（兼容旧读取路径），随同步快照原样往返。
+4. 记录保存 `dishes` 数组（`{ name, review?, image? }`），随同步快照原样往返；旧记录的 `images` / `cover` 保留兼容读取。
 5. 读取走 `GET /api/media?key=...` 代理私有 Blob，返回长缓存 + `nosniff`。
 
 图片 URL 本身只是本站代理路径，不包含 Blob 凭据。
@@ -76,7 +77,7 @@ https://uri.amap.com/search?keyword=...&city=...&view=map&coordinate=gaode&calln
 
 - 地图：Leaflet 气泡聚类（大小按条数，颜色按吃/玩比例）；缩放 < 10 按城市聚合，达到 `DISTRICT_ZOOM = 10` 后切换为区县气泡（坐标来自 `src/data/districts.json`，同区县合并、未填/未匹配区县退回城市中心并标「未分区」）；底部筛选与搜索；选中城市打开 `CityDrawer`。
 - 区县数据：`scripts/build-districts.mjs` 从 DataV.GeoAtlas 拉取县级 centroid/center 生成 `districts.json`（743 城 / 3248 条，仅一个下级区县的城市用自身兜底）；`src/db/districts.ts` 动态加载。
-- 城市抽屉：顶部城市信息与筛选；天气条；条目卡（缩略图张数角标、名称、分类/日期/点亮日期、特色菜、地址 + 「到这里去」、右上角旗帜点亮）；多图灯箱支持箭头、缩略图、Esc。
+- 城市抽屉：顶部城市信息与筛选；天气条；条目卡（名称、分类/日期/点亮日期、地址 + 「到这里去」、右上角旗帜点亮）；新记录按行展示菜品、评价与对应图片，点击图片打开灯箱（多图支持箭头、缩略图、Esc）；旧记录兼容显示顶部缩略图与 `特色菜：desc`。
 - 旅记：`src/journal/adcode.ts` 将城市 code 映射到 GeoJSON 色块 adcode，`JournalMap` 渲染 370 块 + 34 条省界；点亮集合由 `visitedAt` 派生；抽屉列出已点亮条目与导航入口。
 - 天气：`src/weather/` 调 Open-Meteo，点击城市懒加载 + 本地缓存 + 失败降级。
 

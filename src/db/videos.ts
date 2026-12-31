@@ -10,10 +10,15 @@ export type AddResult = { ok: true; video: VideoRecord } | { ok: false; existing
 export type NewVideo = Omit<VideoRecord, 'id' | 'parsedAt'> &
   Partial<Pick<VideoRecord, 'id' | 'parsedAt'>>;
 
-/** 统一读取图片列表：新记录看 images，旧记录退回 cover */
+/** 读取旧版餐馆图片列表：images 优先，旧记录退回 cover */
 export function imagesOf(v: Pick<VideoRecord, 'cover' | 'images'>): string[] {
   if (v.images?.length) return v.images;
   return v.cover ? [v.cover] : [];
+}
+
+/** 读取菜品对应的图片地址（保持菜品顺序，跳过没图的菜） */
+export function dishImagesOf(v: Pick<VideoRecord, 'dishes'>): string[] {
+  return (v.dishes ?? []).map((d) => d.image).filter((u): u is string => !!u);
 }
 
 /** 新增：url 唯一索引冲突时返回已存在记录（调用方决定跳过/覆盖，§4.4） */

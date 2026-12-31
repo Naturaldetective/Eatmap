@@ -24,7 +24,11 @@ describe('示例数据（5 条广州手动录入记录）', () => {
       expect(v.category).toBe('food');
       expect(v.categorySource).toBe('manual');
       expect(v.title).toBeTruthy();
-      expect(v.desc).toBeTruthy();
+      expect(v.dishes?.length).toBeGreaterThan(0);
+      for (const d of v.dishes ?? []) {
+        expect(d.name).toBeTruthy();
+        expect(d.review).toBeTruthy();
+      }
       expect(v.address).toBeTruthy();
       expect(v.district).toBeTruthy();
       expect(v.districtCode).toMatch(/^4401\d{2}$/);
