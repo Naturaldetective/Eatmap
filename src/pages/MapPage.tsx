@@ -1,16 +1,30 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { countByCity } from '../db/videos';
-import type { CityCount } from '../db/videos';
+import { countByCity, countByDistrict } from '../db/videos';
+import type { CityCount, DistrictCount } from '../db/videos';
 import { getAllCities, seedCities } from '../db/schema';
 import type { Category, CityRecord } from '../db/schema';
+import { loadDistrictMap } from '../db/districts';
+import type { DistrictMap } from '../db/districts';
 import MapView from '../map/MapView';
-import CityMarker from '../map/CityMarker';
+import BubbleMarker from '../map/BubbleMarker';
 import CityDrawer from '../map/CityDrawer';
 import FlyController from '../map/FlyController';
+import ZoomListener from '../map/ZoomListener';
+import { CHINA_ZOOM, DISTRICT_ZOOM } from '../map/mapConfig';
 import Icon from '../ui/Icon';
 
 type Filter = Category | 'all';
+
+interface DistrictMarkerData {
+  key: string;
+  cityCode: string;
+  name: string;
+  sublabel?: string;
+  lat: number;
+  lng: number;
+  count: { foodCount: number; travelCount: number; total: number };
+}
 
 const FILTERS: { key: Filter; label: string }[] = [
   { key: 'all', label: '全部' },
@@ -21,6 +35,9 @@ const FILTERS: { key: Filter; label: string }[] = [
 export default function MapPage() {
   const [cities, setCities] = useState<CityRecord[]>([]);
   const [counts, setCounts] = useState<CityCount[]>([]);
+  const [districtCounts, setDistrictCounts] = useState<DistrictCount[]>([]);
+  const [districtMap, setDistrictMap] = useState<DistrictMap | null>(null);
+  const [zoom, setZoom] = useState(CHINA_ZOOM);
   const [filter, setFilter] = useState<Filter>('all');
   const [selectedCode, setSelectedCode] = useState<string | null>(null);
   const [query, setQuery] = useState('');
@@ -42,7 +59,10 @@ export default function MapPage() {
     await seedCities().catch(() => {});
     const cs = await getAllCities();
     setCities(cs);
-    setCounts(await countByCity(filter === 'all' ? undefined : filter));
+    const cat = filter === 'all' ? undefined : filter;
+    const [cityCounts, dCounts] = await Promise.all([countByCity(cat), countByDistrict(cat)]);
+    setCounts(cityCounts);
+    setDistrictCounts(dCounts);
   }
 
   useEffect(() => {
@@ -52,14 +72,94 @@ export default function MapPage() {
 
   // 切换筛选时重新拉聚合（城市库不必重取）
   useEffect(() => {
-    void countByCity(filter === 'all' ? undefined : filter).then(setCounts);
+    const cat = filter === 'all' ? undefined : filter;
+    void Promise.all([countByCity(cat), countByDistrict(cat)]).then(([cityCounts, dCounts]) => {
+      setCounts(cityCounts);
+      setDistrictCounts(dCounts);
+    });
   }, [filter]);
+
+  const showDistricts = zoom >= DISTRICT_ZOOM;
+
+  // 只有放大到区县级时才需要区县坐标表，避免首屏多拖一份 JSON
+  useEffect(() => {
+    if (!showDistricts || districtMap) return;
+    let alive = true;
+    loadDistrictMap()
+      .then((m) => {
+        if (alive) setDistrictMap(m);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [showDistricts, districtMap]);
 
   // 只在地图上渲染有数据、且能定位到坐标的城市
   const markers = useMemo(
     () => counts.filter((c) => c.total > 0 && c.cityCode !== 'unknown' && cityByCode.has(c.cityCode)),
     [counts, cityByCode],
   );
+
+  const districtLayer = showDistricts && districtMap !== null && districtCounts.length > 0;
+
+  // 放大后：每条记录按区县坐标落点；同区县合并成一个气泡，旧记录/未匹配区县退回城市中心
+  const districtMarkers = useMemo<DistrictMarkerData[]>(() => {
+    if (!showDistricts || !districtMap) return [];
+    const grouped = new Map<string, DistrictMarkerData>();
+    const fallback = new Map<string, DistrictMarkerData>();
+
+    for (const d of districtCounts) {
+      if (d.cityCode === 'unknown') continue;
+      const city = cityByCode.get(d.cityCode);
+      if (!city) continue;
+      const list = districtMap[d.cityCode] ?? [];
+      const spot =
+        (d.districtCode ? list.find((x) => x[0] === d.districtCode) : undefined) ??
+        (d.district ? list.find((x) => x[1] === d.district) : undefined);
+
+      if (spot) {
+        const key = `${city.code}:${spot[0]}`;
+        const cur = grouped.get(key);
+        if (cur) {
+          cur.count.foodCount += d.foodCount;
+          cur.count.travelCount += d.travelCount;
+          cur.count.total += d.total;
+        } else {
+          grouped.set(key, {
+            key,
+            cityCode: city.code,
+            name: city.name,
+            sublabel: spot[1],
+            lat: spot[3],
+            lng: spot[2],
+            count: { foodCount: d.foodCount, travelCount: d.travelCount, total: d.total },
+          });
+        }
+        continue;
+      }
+
+      const key = `${city.code}:__city__`;
+      const cur = fallback.get(key);
+      if (cur) {
+        cur.count.foodCount += d.foodCount;
+        cur.count.travelCount += d.travelCount;
+        cur.count.total += d.total;
+      } else {
+        fallback.set(key, {
+          key,
+          cityCode: city.code,
+          name: city.name,
+          sublabel: '未分区',
+          lat: city.lat,
+          lng: city.lng,
+          count: { foodCount: d.foodCount, travelCount: d.travelCount, total: d.total },
+        });
+      }
+    }
+
+    return [...grouped.values(), ...fallback.values()].sort((a, b) => a.key.localeCompare(b.key));
+  }, [showDistricts, districtMap, districtCounts, cityByCode]);
 
   const totals = useMemo(
     () =>
@@ -82,10 +182,34 @@ export default function MapPage() {
   return (
     <div className="relative h-full">
       <MapView>
+        <ZoomListener onChange={setZoom} />
         <FlyController target={selectedCity} />
-        {markers.map((c) => (
-          <CityMarker key={c.cityCode} city={cityByCode.get(c.cityCode)!} count={c} onClick={setSelectedCode} />
-        ))}
+        {!districtLayer &&
+          markers.map((c) => {
+            const city = cityByCode.get(c.cityCode)!;
+            return (
+              <BubbleMarker
+                key={c.cityCode}
+                name={city.name}
+                lat={city.lat}
+                lng={city.lng}
+                count={c}
+                onClick={() => setSelectedCode(c.cityCode)}
+              />
+            );
+          })}
+        {districtLayer &&
+          districtMarkers.map((m) => (
+            <BubbleMarker
+              key={m.key}
+              name={m.name}
+              sublabel={m.sublabel}
+              lat={m.lat}
+              lng={m.lng}
+              count={m.count}
+              onClick={() => setSelectedCode(m.cityCode)}
+            />
+          ))}
       </MapView>
 
       {/* 左上控制面板：筛选 / 搜索 / 图例合并成一块，内部用 1px 线分区，
@@ -144,7 +268,9 @@ export default function MapPage() {
           <span className="flex items-center gap-1.5">
             <i className="kd-dot bg-travel" />玩 <b className="font-semibold tabular-nums text-ink-2">{totals.travel}</b>
           </span>
-          <span className="ml-auto">大小＝条数</span>
+          <span className="ml-auto" title={`放大到 ${DISTRICT_ZOOM} 级按区县显示`}>
+            {districtLayer ? '区县视图' : '大小＝条数'}
+          </span>
           <button
             onClick={() => void reload()}
             title="刷新"

@@ -3,6 +3,7 @@ import {
   deleteVideo,
   exportVideos,
   getAllCities,
+  imagesOf,
   importVideos,
   listVideos,
   seedCities,
@@ -10,7 +11,10 @@ import {
 } from '../db/videos';
 import type { BackupFile, MergeStrategy } from '../db/videos';
 import type { Category, CityRecord, VideoRecord } from '../db/schema';
+import { loadDistrictMap } from '../db/districts';
+import type { DistrictMap } from '../db/districts';
 import { clearDemoData, loadDemoData } from '../db/demo';
+import { amapSearchUrl } from '../map/nav';
 import { scheduleSync } from '../sync/cloud';
 import SyncCard from '../sync/SyncCard';
 import Icon from '../ui/Icon';
@@ -24,6 +28,7 @@ const CAT_DOT: Record<Category, string> = {
 export default function DataPage() {
   const [videos, setVideos] = useState<VideoRecord[]>([]);
   const [cities, setCities] = useState<CityRecord[]>([]);
+  const [districtsByCity, setDistrictsByCity] = useState<DistrictMap>({});
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
@@ -38,6 +43,15 @@ export default function DataPage() {
   }
   useEffect(() => {
     void reload();
+    let alive = true;
+    loadDistrictMap()
+      .then((m) => {
+        if (alive) setDistrictsByCity(m);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
   }, []);
 
   async function guard(fn: () => Promise<unknown>, ok: string) {
@@ -51,7 +65,6 @@ export default function DataPage() {
     } finally {
       setBusy(false);
       await reload();
-      // 改完数据防抖推一次（未设口令时 scheduleSync 自己会直接返回）
       scheduleSync();
     }
   }
@@ -83,7 +96,7 @@ export default function DataPage() {
         <div>
           <h1 className="text-[19px] font-semibold tracking-tight text-ink">数据管理</h1>
           <p className="mt-1 text-[12.5px] text-ink-3">
-            主存储一直在本浏览器（IndexedDB）；设了空间口令就自动上云，换设备填同一口令即可。
+            主存储一直在本浏览器（IndexedDB）；修改会自动同步到云端，换设备打开同一站点即可看到同一份数据。
           </p>
         </div>
         <span className="kd-label shrink-0 tabular-nums">{videos.length} 条</span>
@@ -158,61 +171,105 @@ export default function DataPage() {
             <p className="mt-1 text-[12px] text-ink-3">可在录入页手动添加餐馆，或用上方的「载入示例数据」先看效果</p>
           </li>
         )}
-        {videos.map((v) => (
-          <li key={v.id} className="kd-card flex flex-wrap items-center gap-2.5 px-3.5 py-2.5 text-[13px]">
-            <input
-              className="min-w-0 flex-1 border-b border-transparent bg-transparent py-0.5 text-ink outline-none transition-colors hover:border-line focus:border-food"
-              defaultValue={v.title}
-              title={v.title}
-              onBlur={(e) => {
-                if (e.target.value !== v.title) void guard(() => updateVideo({ id: v.id, title: e.target.value }), '已保存标题');
-              }}
-            />
-            <select
-              className={`kd-input !px-2 !py-1 text-[12px] ${(v.geoConfidence ?? 0) < 0.6 && v.cityCode !== 'unknown' ? 'kd-low' : ''}`}
-              value={v.cityCode}
-              onChange={(e) => void guard(() => updateVideo({ id: v.id, cityCode: e.target.value, geoConfidence: 1 }), '')}
-            >
-              <option value="unknown">未识别</option>
-              {cities.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
-            </select>
-            <select
-              className="kd-input !px-2 !py-1 text-[12px]"
-              value={v.category}
-              onChange={(e) => void guard(() => updateVideo({ id: v.id, category: e.target.value as Category, categorySource: 'manual' }), '')}
-            >
-              <option value="unknown">待定</option>
-              <option value="food">吃</option>
-              <option value="travel">玩</option>
-            </select>
-            {/^https?:\/\//i.test(v.url) && (
-              <a
-                href={v.url}
-                target="_blank"
-                rel="noreferrer"
-                title="打开原视频"
-                className="rounded-md p-1.5 text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink"
+        {videos.map((v) => {
+          const cityName = cityByCode.get(v.cityCode)?.name;
+          const navUrl = amapSearchUrl({ address: v.address, name: v.title, city: cityName });
+          const imgCount = imagesOf(v).length;
+          return (
+            <li key={v.id} className="kd-card flex flex-wrap items-center gap-2.5 px-3.5 py-2.5 text-[13px]">
+              <input
+                className="min-w-0 flex-1 border-b border-transparent bg-transparent py-0.5 text-ink outline-none transition-colors hover:border-line focus:border-food"
+                defaultValue={v.title}
+                title={v.title}
+                onBlur={(e) => {
+                  if (e.target.value !== v.title) void guard(() => updateVideo({ id: v.id, title: e.target.value }), '已保存标题');
+                }}
+              />
+              <select
+                className={`kd-input !px-2 !py-1 text-[12px] ${(v.geoConfidence ?? 0) < 0.6 && v.cityCode !== 'unknown' ? 'kd-low' : ''}`}
+                value={v.cityCode}
+                onChange={(e) => {
+                  const nextCode = e.target.value;
+                  const list = districtsByCity[nextCode] ?? [];
+                  const auto = list.length === 1 ? list[0] : null;
+                  void guard(
+                    () =>
+                      updateVideo({
+                        id: v.id,
+                        cityCode: nextCode,
+                        geoConfidence: 1,
+                        district: auto?.[1],
+                        districtCode: auto?.[0],
+                      }),
+                    '',
+                  );
+                }}
               >
-                <Icon name="external" className="h-4 w-4" />
-              </a>
-            )}
-            <button
-              onClick={() => { if (confirm(`删除「${v.title}」？`)) void guard(() => deleteVideo(v.id), '已删除'); }}
-              title="删除"
-              className="rounded-md p-1.5 text-ink-3 transition-colors hover:bg-danger-soft hover:text-danger"
-            >
-              <Icon name="trash" className="h-4 w-4" />
-            </button>
-            <span className="flex w-full flex-wrap items-center gap-1.5 text-[11px] text-ink-3">
-              <i className={`kd-dot ${CAT_DOT[v.category]}`} />
-              {cityByCode.get(v.cityCode)?.name ?? '未识别'} · {v.platform === 'manual' ? '手动录入' : v.platform} ·{' '}
-              {v.categorySource === 'manual' ? '人工' : '自动'} ·{' '}
-              <span className="tabular-nums">{new Date(v.parsedAt).toLocaleDateString('zh-CN')}</span>
-              {v.address && <span className="w-full break-words">地址：{v.address}</span>}
-              {v.desc && <span className="w-full break-words">特色菜：{v.desc}</span>}
-            </span>
-          </li>
-        ))}
+                <option value="unknown">未识别</option>
+                {cities.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
+              </select>
+              {(() => {
+                const list = districtsByCity[v.cityCode] ?? [];
+                if (list.length <= 1) return null;
+                return (
+                  <select
+                    className="kd-input !max-w-[132px] !px-2 !py-1 text-[12px]"
+                    value={v.districtCode ?? ''}
+                    title="区县"
+                    onChange={(e) => {
+                      const spot = list.find((d) => d[0] === e.target.value);
+                      void guard(
+                        () => updateVideo({ id: v.id, district: spot?.[1], districtCode: spot?.[0] }),
+                        '',
+                      );
+                    }}
+                  >
+                    <option value="">未分区</option>
+                    {list.map((d) => (
+                      <option key={d[0]} value={d[0]}>{d[1]}</option>
+                    ))}
+                  </select>
+                );
+              })()}
+              <select
+                className="kd-input !px-2 !py-1 text-[12px]"
+                value={v.category}
+                onChange={(e) => void guard(() => updateVideo({ id: v.id, category: e.target.value as Category, categorySource: 'manual' }), '')}
+              >
+                <option value="unknown">待定</option>
+                <option value="food">吃</option>
+                <option value="travel">玩</option>
+              </select>
+              {navUrl && (
+                <a
+                  href={navUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  title="到这里去（高德地图）"
+                  className="rounded-md p-1.5 text-ink-3 transition-colors hover:bg-surface-2 hover:text-food"
+                >
+                  <Icon name="map" className="h-4 w-4" />
+                </a>
+              )}
+              <button
+                onClick={() => { if (confirm(`删除「${v.title}」？`)) void guard(() => deleteVideo(v.id), '已删除'); }}
+                title="删除"
+                className="rounded-md p-1.5 text-ink-3 transition-colors hover:bg-danger-soft hover:text-danger"
+              >
+                <Icon name="trash" className="h-4 w-4" />
+              </button>
+              <span className="flex w-full flex-wrap items-center gap-1.5 text-[11px] text-ink-3">
+                <i className={`kd-dot ${CAT_DOT[v.category]}`} />
+                {cityName ?? '未识别'}
+                {v.district ? ` · ${v.district}` : ''} · {v.categorySource === 'manual' ? '人工' : '自动'} ·{' '}
+                <span className="tabular-nums">{new Date(v.parsedAt).toLocaleDateString('zh-CN')}</span>
+                {imgCount > 0 && <span>· {imgCount} 张图片</span>}
+                {v.address && <span className="w-full break-words">地址：{v.address}</span>}
+                {v.desc && <span className="w-full break-words">特色菜：{v.desc}</span>}
+              </span>
+            </li>
+          );
+        })}
       </ul>
     </div>
   );

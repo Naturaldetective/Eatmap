@@ -1,11 +1,13 @@
 import { addVideo, deleteVideo, listVideos } from './videos';
+import { loadDistrictMap } from './districts';
+import type { DistrictMap, DistrictTuple } from './districts';
 import type { Category, VideoRecord } from './schema';
 
 /**
  * 演示数据：不依赖真实链接抓取即可端到端验证地图/抽屉/榜单（M5）。
  * url 统一带 demo 标记，便于「清空示例数据」按前缀删除，绝不混入真实导入数据。
  */
-const DEMO_URL_PREFIX = 'https://demo.eatmap.local/';
+const DEMO_URL_PREFIX = 'demo://eatmap/';
 /** 导出给测试断言「示例数据不得混进真实导入的数据」 */
 export { DEMO_URL_PREFIX as DEMO_PREFIX };
 
@@ -81,14 +83,15 @@ const SPECS: DemoSpec[] = [
   { cityCode: 'unknown', category: 'unknown', title: '随手记录的一顿饭', desc: '今天随便吃点' },
 ];
 
-function build(spec: DemoSpec, i: number): Parameters<typeof addVideo>[0] {
+function build(spec: DemoSpec, i: number, spot?: DistrictTuple): Parameters<typeof addVideo>[0] {
   return {
     url: `${DEMO_URL_PREFIX}${spec.category}-${i}-${spec.cityCode}`,
-    platform: i % 2 === 0 ? 'xiaohongshu' : 'wechat',
     title: spec.title,
     desc: spec.desc,
+    district: spot?.[1],
+    districtCode: spot?.[0],
     category: spec.category,
-    categorySource: 'auto',
+    categorySource: 'manual',
     cityCode: spec.cityCode,
     geoConfidence: spec.cityCode === 'unknown' ? 0 : 0.9,
   };
@@ -96,9 +99,16 @@ function build(spec: DemoSpec, i: number): Parameters<typeof addVideo>[0] {
 
 /** 载入示例数据（幂等：url 已存在则跳过），返回新增条数 */
 export async function loadDemoData(): Promise<number> {
+  const districtMap: DistrictMap = await loadDistrictMap().catch((): DistrictMap => ({}));
   let added = 0;
+  const cursor = new Map<string, number>();
   for (let i = 0; i < SPECS.length; i++) {
-    const r = await addVideo(build(SPECS[i], i));
+    const spec = SPECS[i];
+    const list = districtMap[spec.cityCode] ?? [];
+    const at = cursor.get(spec.cityCode) ?? 0;
+    const spot = list.length ? list[at % list.length] : undefined;
+    cursor.set(spec.cityCode, at + 1);
+    const r = await addVideo(build(spec, i, spot));
     if (r.ok) added++;
   }
   return added;

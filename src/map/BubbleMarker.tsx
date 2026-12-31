@@ -2,17 +2,25 @@ import { Marker, Tooltip } from 'react-leaflet';
 import L from 'leaflet';
 import { useMemo } from 'react';
 import { bubbleSize, bubbleKind } from './mapConfig';
-import type { CityCount } from '../db/videos';
-import type { CityRecord } from '../db/schema';
+
+export interface BubbleCount {
+  foodCount: number;
+  travelCount: number;
+  total: number;
+}
 
 interface Props {
-  city: CityRecord;
-  count: CityCount;
-  onClick: (code: string) => void;
+  name: string;
+  /** 区县名；空则只显示城市名 */
+  sublabel?: string;
+  lat: number;
+  lng: number;
+  count: BubbleCount;
+  onClick: () => void;
 }
 
 /** 生成气泡 divIcon：尺寸随总数、颜色随吃/玩占比、中央只留条数（样式在 index.css .bubble-*） */
-function makeIcon(count: CityCount): L.DivIcon {
+function makeIcon(count: BubbleCount): L.DivIcon {
   const size = bubbleSize(count.total);
   const kind = bubbleKind(count.foodCount, count.travelCount);
   const html = `
@@ -27,16 +35,12 @@ function makeIcon(count: CityCount): L.DivIcon {
   });
 }
 
-export default function CityMarker({ city, count, onClick }: Props) {
+export default function BubbleMarker({ name, sublabel, lat, lng, count, onClick }: Props) {
   const icon = useMemo(() => makeIcon(count), [count]);
   return (
-    <Marker
-      position={[city.lat, city.lng]}
-      icon={icon}
-      eventHandlers={{ click: () => onClick(city.code) }}
-    >
+    <Marker position={[lat, lng]} icon={icon} eventHandlers={{ click: onClick }}>
       <Tooltip direction="top" offset={[0, -bubbleSize(count.total) / 2]}>
-        <span className="font-semibold">{city.name}</span>
+        <span className="font-semibold">{sublabel ? `${name} · ${sublabel}` : name}</span>
         <span className="ml-1.5 tabular-nums text-ink-3">
           吃 {count.foodCount} · 玩 {count.travelCount}
         </span>

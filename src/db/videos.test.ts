@@ -4,6 +4,7 @@ import type { VideoRecord } from './schema';
 import {
   addVideo,
   countByCity,
+  countByDistrict,
   deleteVideo,
   exportVideos,
   getRanking,
@@ -31,11 +32,10 @@ async function addOk(over: Partial<NewVideo> = {}): Promise<VideoRecord> {
 
 function mk(over: Partial<NewVideo> = {}): NewVideo {
   return {
-    url: `https://www.xiaohongshu.com/explore/${Math.random().toString(36).slice(2)}`,
-    platform: 'xiaohongshu',
-    title: '测试视频',
+    url: `manual://510100/${Math.random().toString(36).slice(2)}/%E6%88%90%E9%83%BD`,
+    title: '测试餐馆',
     category: 'food',
-    categorySource: 'auto',
+    categorySource: 'manual',
     cityCode: '510100',
     ...over,
   };
@@ -61,8 +61,8 @@ describe('eatmap 数据层（M1）', () => {
   });
 
   it('addVideo：写入成功；url 重复返回已有记录（§4.4）', async () => {
-    const url = 'https://mp.weixin.qq.com/s/dup-test';
-    const first = await addVideo(mk({ url, platform: 'wechat' }));
+    const url = 'manual://510100/dup/%E6%88%90%E9%83%BD';
+    const first = await addVideo(mk({ url }));
     expect(first.ok).toBe(true);
     let firstId = '';
     if (first.ok) firstId = first.video.id;
@@ -103,6 +103,26 @@ describe('eatmap 数据层（M1）', () => {
     expect(cd.travelCount).toBe(0);
     // 纯 travel 城市在 food 筛选下不应出现
     expect(foodOnly.find((c) => c.cityCode === '440100')).toBeUndefined();
+  });
+
+  it('按区县聚合：同城区县分开统计，旧记录无区县单独一组', async () => {
+    await resetVideos();
+    await addVideo(mk({ cityCode: '510100', districtCode: '510107', district: '武侯区', category: 'food' }));
+    await addVideo(mk({ cityCode: '510100', districtCode: '510107', district: '武侯区', category: 'travel' }));
+    await addVideo(mk({ cityCode: '510100', districtCode: '510104', district: '锦江区', category: 'food' }));
+    await addVideo(mk({ cityCode: '510100', category: 'food' }));
+
+    const rows = await countByDistrict();
+    const wuhou = rows.find((r) => r.districtCode === '510107')!;
+    expect(wuhou).toMatchObject({ district: '武侯区', foodCount: 1, travelCount: 1, total: 2 });
+    const jinjiang = rows.find((r) => r.districtCode === '510104')!;
+    expect(jinjiang.total).toBe(1);
+    const legacy = rows.find((r) => r.districtCode === '')!;
+    expect(legacy).toMatchObject({ cityCode: '510100', total: 1 });
+
+    const travelOnly = await countByDistrict('travel');
+    expect(travelOnly).toHaveLength(1);
+    expect(travelOnly[0].districtCode).toBe('510107');
   });
 
   it('推荐排序：score = food*3 + travel（§3.3），unknown 不进榜', async () => {

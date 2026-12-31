@@ -28,3 +28,6 @@ scripts/.china_geo_raw/
 
 # Vercel 本地项目链接信息
 .vercel
+
+# 区县数据采集缓存（可由 node scripts/build-districts.mjs 重新拉）
+scripts/.districts_raw/

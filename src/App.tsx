@@ -19,7 +19,7 @@ const NAV_ITEMS: { to: string; label: string; icon: IconName }[] = [
 ];
 
 export default function App() {
-  // 云端同步（§4.6）：进页面拉平、切后台前推平；没设口令时什么都不做
+  // 云端同步（§4.6）：进页面拉平、切后台前推平
   useEffect(() => startAutoSync(), []);
 
   return (

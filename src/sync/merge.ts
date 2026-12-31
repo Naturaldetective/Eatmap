@@ -24,7 +24,7 @@ export interface CloudSnapshot {
 
 interface MergeInput {
   local: VideoRecord[];
-  /** 云端快照；null = 空空间（首次上传） */
+  /** 云端快照；null = 云端还没有快照（首次上传） */
   remote: CloudSnapshot | null;
   /** 本机已有的删除标记 */
   localDeleted: Tombstone[];

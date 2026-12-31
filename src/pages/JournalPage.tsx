@@ -15,6 +15,7 @@ import {
 } from '../journal/adcode';
 import type { GeoCollection } from '../journal/geoTypes';
 import JournalMap from '../journal/JournalMap';
+import { amapSearchUrl } from '../map/nav';
 import Icon from '../ui/Icon';
 
 /** zh-CN 下正好是 2026/10/30，与抽屉里的日期口径一致 */
@@ -208,36 +209,46 @@ export default function JournalPage() {
           ) : (
             <>
               <ol className="min-h-0 flex-1 overflow-y-auto p-2.5">
-                {detail.map((v) => (
-                  <li key={v.id} className="mb-2 last:mb-0">
-                    <div className="flex items-center gap-2 text-[11px] text-ink-3">
-                      <i className={`kd-dot ${CAT_DOT[v.category]}`} />
-                      <span className="font-medium text-travel">
-                        {cityName.get(v.cityCode) ?? v.cityCode}
-                      </span>
-                      <span className="ml-auto tabular-nums">{fmtDay(v.visitedAt)}</span>
-                    </div>
-                    {/^https?:\/\//i.test(v.url) ? (
-                      <a
-                        href={v.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="mt-0.5 flex items-start gap-1.5 text-[13px] text-ink transition-colors hover:text-food"
-                      >
-                        <span className="min-w-0 flex-1 break-words">{v.title || '(无标题)'}</span>
-                        <Icon name="external" className="mt-0.5 h-3 w-3 shrink-0 text-ink-3" />
-                      </a>
-                    ) : (
-                      <>
-                        <p className="mt-0.5 break-words text-[13px] text-ink">{v.title || '(无标题)'}</p>
-                        {v.address && <p className="mt-0.5 break-words text-[11px] text-ink-3">{v.address}</p>}
-                      </>
-                    )}
-                  </li>
-                ))}
+                {detail.map((v) => {
+                  const navUrl = amapSearchUrl({
+                    address: v.address,
+                    name: v.title,
+                    city: cityName.get(v.cityCode),
+                  });
+                  return (
+                    <li key={v.id} className="mb-2 last:mb-0">
+                      <div className="flex items-center gap-2 text-[11px] text-ink-3">
+                        <i className={`kd-dot ${CAT_DOT[v.category]}`} />
+                        <span className="font-medium text-travel">
+                          {cityName.get(v.cityCode) ?? v.cityCode}
+                        </span>
+                        <span className="ml-auto tabular-nums">{fmtDay(v.visitedAt)}</span>
+                      </div>
+                      <p className="mt-0.5 break-words text-[13px] text-ink">{v.title || '(无标题)'}</p>
+                      {v.address && (
+                        <p className="mt-0.5 flex items-start gap-1 text-[11px] leading-snug text-ink-3">
+                          <Icon name="pin" className="mt-px h-3 w-3 shrink-0" />
+                          <span className="min-w-0 flex-1 break-words">{v.address}</span>
+                          {navUrl && (
+                            <a
+                              href={navUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              title="在高德地图中打开并导航"
+                              className="ml-1 inline-flex shrink-0 items-center gap-0.5 text-food underline decoration-line-2 underline-offset-2 hover:decoration-food"
+                            >
+                              <Icon name="map" className="h-3 w-3" />
+                              到这里去
+                            </a>
+                          )}
+                        </p>
+                      )}
+                    </li>
+                  );
+                })}
               </ol>
               <footer className="shrink-0 border-t border-line px-3.5 py-1.5 text-[10.5px] text-ink-3">
-                点亮日期取自你插旗那天，不是视频发布日期
+                点亮日期取自你插旗那天
               </footer>
             </>
           )}

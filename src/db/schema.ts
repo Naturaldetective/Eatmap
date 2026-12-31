@@ -4,21 +4,26 @@ import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 
 /** ============ 类型定义（与 DEVELOPMENT.md §3 对应） ============ */
 
-export type Platform = 'xiaohongshu' | 'wechat' | 'manual';
 export type Category = 'food' | 'travel' | 'unknown';
 type CategorySource = 'auto' | 'manual';
 
 export interface VideoRecord {
   id: string;
   url: string;
-  platform: Platform;
-  /** 餐馆名称（历史链接数据为原帖标题） */
+  /** 餐馆名称 */
   title: string;
-  /** 特色菜（历史链接数据为原帖正文摘要） */
+  /** 特色菜 */
   desc?: string;
-  /** 详细地址（手动录入） */
+  /** 详细地址 */
   address?: string;
+  /** 区县全称（如 武侯区）；手动录入必填，旧记录可能为空 */
+  district?: string;
+  /** 区县 adcode，用于地图放大后按区县坐标定位 */
+  districtCode?: string;
+  /** 旧记录单图字段；新记录用 images */
   cover?: string;
+  /** 餐馆图片地址列表 */
+  images?: string[];
   category: Category;
   categorySource: CategorySource;
   /** 关联城市 → cities.code；识别失败为 'unknown' */

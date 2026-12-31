@@ -10,6 +10,12 @@ export type AddResult = { ok: true; video: VideoRecord } | { ok: false; existing
 export type NewVideo = Omit<VideoRecord, 'id' | 'parsedAt'> &
   Partial<Pick<VideoRecord, 'id' | 'parsedAt'>>;
 
+/** 统一读取图片列表：新记录看 images，旧记录退回 cover */
+export function imagesOf(v: Pick<VideoRecord, 'cover' | 'images'>): string[] {
+  if (v.images?.length) return v.images;
+  return v.cover ? [v.cover] : [];
+}
+
 /** 新增：url 唯一索引冲突时返回已存在记录（调用方决定跳过/覆盖，§4.4） */
 export async function addVideo(input: NewVideo): Promise<AddResult> {
   const db = await getDB();
@@ -77,6 +83,41 @@ export interface CityCount {
   travelCount: number;
   unknownCount: number;
   total: number;
+}
+
+export interface DistrictCount extends CityCount {
+  districtCode: string;
+  district: string;
+}
+
+/** 城市内再按区县聚合（地图放大后的区县标记用）；旧记录没有区县则归到空区县一组 */
+export async function countByDistrict(category?: Category): Promise<DistrictCount[]> {
+  const db = await getDB();
+  const map = new Map<string, DistrictCount>();
+  for (const v of await db.getAll('videos')) {
+    if (category && v.category !== category) continue;
+    const districtCode = v.districtCode ?? '';
+    const district = v.district ?? '';
+    const key = `${v.cityCode}\u0000${districtCode || district}`;
+    let c = map.get(key);
+    if (!c) {
+      c = {
+        cityCode: v.cityCode,
+        districtCode,
+        district,
+        foodCount: 0,
+        travelCount: 0,
+        unknownCount: 0,
+        total: 0,
+      };
+      map.set(key, c);
+    }
+    if (v.category === 'food') c.foodCount++;
+    else if (v.category === 'travel') c.travelCount++;
+    else c.unknownCount++;
+    c.total++;
+  }
+  return [...map.values()];
 }
 
 /** 万级以内单次遍历内存聚合（手册 §3.3 的性能预算）；category 传则只统计该分类（地图筛选 §6.1） */

@@ -6,6 +6,9 @@ export const CHINA_CENTER: LatLngExpression = [35, 104];
 /** 初始缩放：支持 4.5 需要 MapContainer 设置 zoomSnap={0.5} */
 export const CHINA_ZOOM = 4.5;
 
+/** 放大到该级别后由城市气泡切换为区县气泡（区县坐标来自 DataV 县级中心点） */
+export const DISTRICT_ZOOM = 10;
+
 /**
  * 高德街道瓦片（GCJ-02 坐标系，免 token）。
  * 注意：Leaflet 默认按 WGS-84 瓦片处理，高德瓦片会有 ~50-500m 的视觉偏移，

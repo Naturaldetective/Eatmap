@@ -6,7 +6,6 @@ import {
   getSyncMeta,
   listTombstones,
   pruneTombstones,
-  resetSyncState,
   setSyncMeta,
   SYNC_TTL_MS,
 } from './sync';
@@ -16,11 +15,10 @@ import type { NewVideo } from './videos';
 
 function mk(over: Partial<NewVideo> = {}): NewVideo {
   return {
-    url: `https://www.xiaohongshu.com/explore/${Math.random().toString(36).slice(2)}`,
-    platform: 'xiaohongshu',
-    title: '测试视频',
+    url: `manual://510100/${Math.random().toString(36).slice(2)}/%E6%88%90%E9%83%BD`,
+    title: '测试餐馆',
     category: 'food',
-    categorySource: 'auto',
+    categorySource: 'manual',
     cityCode: '510100',
     ...over,
   };
@@ -63,7 +61,7 @@ describe('删除标记落库', () => {
 
 describe('合并结果落库', () => {
   it('同 url 换 id：先删旧再写新，不撞 by-url 唯一索引', async () => {
-    const url = 'https://www.xiaohongshu.com/explore/dup';
+    const url = 'manual://510100/dup/%E6%88%90%E9%83%BD';
     const old = await addVideo(mk({ url, id: 'local-old', updatedAt: 100 }));
     if (!old.ok) throw new Error('unexpected duplicate');
     const result = mergeState({
@@ -110,17 +108,6 @@ describe('同步游标', () => {
     expect(meta.rev).toBe(7);
     expect(meta.fingerprint).toBe('1:0:100');
     expect(meta.lastPushedAt).toBe(1234);
-  });
-
-  it('resetSyncState 清游标与标记，但保留本地记录（换口令用）', async () => {
-    await addVideo(mk({ id: 'keep' }));
-    const del = await addVideo(mk({ id: 'del' }));
-    if (del.ok) await deleteVideo('del');
-    await setSyncMeta({ rev: 3 });
-    await resetSyncState();
-    expect((await getSyncMeta()).rev).toBe(0);
-    expect(await listTombstones()).toHaveLength(0);
-    expect((await listVideos()).map((v) => v.id)).toEqual(['keep']);
   });
 });
 

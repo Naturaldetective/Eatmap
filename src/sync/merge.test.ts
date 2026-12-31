@@ -3,17 +3,16 @@ import { buildSnapshot, fingerprintOf, mergeState, stampOf } from './merge';
 import type { CloudSnapshot } from './merge';
 import type { Tombstone, VideoRecord } from '../db/schema';
 
-const URL_A = 'https://www.xiaohongshu.com/explore/aaa';
-const URL_B = 'https://www.xiaohongshu.com/explore/bbb';
+const URL_A = 'manual://510100/r1/%E6%88%90%E9%83%BD';
+const URL_B = 'manual://510100/r2/%E6%88%90%E9%83%BD';
 
 function video(over: Partial<VideoRecord> = {}): VideoRecord {
   return {
     id: 'v1',
     url: URL_A,
-    platform: 'xiaohongshu',
     title: '成都探店',
     category: 'food',
-    categorySource: 'auto',
+    categorySource: 'manual',
     cityCode: '510100',
     parsedAt: 1_000,
     ...over,

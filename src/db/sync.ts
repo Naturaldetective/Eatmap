@@ -48,11 +48,7 @@ export async function setSyncMeta(patch: Partial<Omit<SyncMetaRecord, 'id'>>): P
   return next;
 }
 
-/**
- * 清理过期删除标记（默认 90 天）。
- * 清早了的后果：某台设备离线超过这个窗口，再上线时会把别人早已删掉的记录拉回来。
- * 自用场景 90 天足够宽，真要长期多端就调大 SYNC_TTL_MS。
- */
+/** 清理过期删除标记（默认 90 天）。 */
 export const SYNC_TTL_MS = 90 * 24 * 3600 * 1000;
 
 export async function pruneTombstones(now = Date.now()): Promise<number> {
@@ -64,13 +60,4 @@ export async function pruneTombstones(now = Date.now()): Promise<number> {
   for (const t of stale) tx.store.delete(t.id);
   await tx.done;
   return stale.length;
-}
-
-/** 换空间（改口令）时的重来一遍：清掉游标与删除标记，本地记录保留 */
-export async function resetSyncState(): Promise<void> {
-  const db = await getDB();
-  const tx = db.transaction(['syncMeta', 'tombstones'], 'readwrite');
-  tx.objectStore('syncMeta').clear();
-  tx.objectStore('tombstones').clear();
-  await tx.done;
 }
