@@ -1,35 +1,46 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { clearDemoData, loadDemoData, DEMO_PREFIX } from './demo';
-import { getRanking, listVideos, seedCities, getAllCities } from './videos';
+import { getRanking, listVideos } from './videos';
 
-describe('示例数据（M5 可视化验证）', () => {
+describe('示例数据（5 条广州手动录入记录）', () => {
   it('载入幂等：重复载入不新增；清空后归零', async () => {
     const n1 = await loadDemoData();
-    expect(n1).toBeGreaterThan(30);
+    expect(n1).toBe(5);
     const n2 = await loadDemoData();
     expect(n2).toBe(0); // url 已存在全部跳过
 
     const cleared = await clearDemoData();
-    expect(cleared).toBe(n1);
+    expect(cleared).toBe(5);
     expect((await listVideos()).length).toBe(0);
   });
 
-  it('榜单排序：成都第一（吃最多），unknown 城市不进榜', async () => {
-    await seedCities();
+  it('新格式：全部在广州、带区县/地址/特色菜，榜单只有广州', async () => {
     await loadDemoData();
-    const cities = await getAllCities();
-    const nameOf = (code: string) => cities.find((c) => c.code === code)?.name;
+    const all = await listVideos();
+    expect(all).toHaveLength(5);
+    for (const v of all) {
+      expect(v.cityCode).toBe('440100');
+      expect(v.category).toBe('food');
+      expect(v.categorySource).toBe('manual');
+      expect(v.title).toBeTruthy();
+      expect(v.desc).toBeTruthy();
+      expect(v.address).toBeTruthy();
+      expect(v.district).toBeTruthy();
+      expect(v.districtCode).toMatch(/^4401\d{2}$/);
+    }
+    // 覆盖 5 个不同区县，地图放大后可分散显示
+    expect(new Set(all.map((v) => v.districtCode)).size).toBe(5);
 
     const ranking = await getRanking();
-    expect(nameOf(ranking[0].cityCode)).toBe('成都');
-    // 吃权重×3 → 杭州(吃1玩5=8) 应排在 上海(吃3玩3=12) 之后
-    const hz = ranking.findIndex((r) => nameOf(r.cityCode) === '杭州');
-    const sh = ranking.findIndex((r) => nameOf(r.cityCode) === '上海');
-    expect(sh).toBeLessThan(hz);
-    // 全部榜单城市都能在城市库中定位（无 unknown）
-    expect(ranking.every((r) => r.cityCode !== 'unknown')).toBe(true);
-
+    expect(ranking).toHaveLength(1);
+    expect(ranking[0]).toMatchObject({
+      cityCode: '440100',
+      foodCount: 5,
+      travelCount: 0,
+      total: 5,
+      score: 15,
+    });
     await clearDemoData();
   });
 
